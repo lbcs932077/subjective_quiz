@@ -36,4 +36,12 @@ class StrongMarkdownTest {
         assertEquals(1, nodes.filterIsInstance<Emphasis>().size)
         assertFalse(nodes.filterIsInstance<Text>().any { it.literal.contains("\uE000") })
     }
+    @Test fun preservesDoubleStarsInsideLinkUrlsAndResetsAcrossBlocks() {
+        val withUrl = "[说明](https://example.com/**a**/**b**) 与 **重点**"
+        val parsedUrl = nodes(withUrl)
+        assertEquals(1, parsedUrl.filterIsInstance<StrongEmphasis>().size)
+        assertEquals("https://example.com/**a**/**b**", parsedUrl.filterIsInstance<Link>().single().destination)
+        val crossHeading = "**未闭合\n# 标题\n内容**"
+        assertTrue(nodes(crossHeading).none { it is StrongEmphasis })
+    }
 }

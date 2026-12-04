@@ -2,15 +2,17 @@ package com.yiqiu.subjectivequiz.ui
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.drawable.Drawable
 import android.text.SpannableStringBuilder
 import android.text.Spanned
-import android.text.style.ReplacementSpan
 import android.text.style.LeadingMarginSpan
 import android.text.style.ParagraphStyle
+import android.text.style.ReplacementSpan
 import android.util.LruCache
 import io.noties.markwon.*
+import io.noties.markwon.core.CorePlugin
 import io.noties.markwon.core.MarkwonTheme
 import io.noties.markwon.core.spans.BlockQuoteSpan
 import io.noties.markwon.ext.latex.JLatexMathBlock
@@ -20,12 +22,12 @@ import io.noties.markwon.ext.strikethrough.StrikethroughPlugin
 import io.noties.markwon.ext.tables.TablePlugin
 import io.noties.markwon.ext.tasklist.TaskListPlugin
 import io.noties.markwon.inlineparser.MarkwonInlineParserPlugin
-import org.commonmark.node.*
-import org.commonmark.ext.gfm.tables.*
-import ru.noties.jlatexmath.JLatexMathDrawable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.commonmark.ext.gfm.tables.*
+import org.commonmark.node.*
+import ru.noties.jlatexmath.JLatexMathDrawable
 import kotlin.coroutines.coroutineContext
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -42,7 +44,14 @@ internal data class MarkdownBlock(
     val margins: List<MarkdownMargin> = emptyList()
 )
 internal data class MarkdownDocument(val blocks: List<MarkdownBlock>, val source: String)
-internal data class MarkdownStyle(val bodyPx: Float, val density: Float, val text: Int, val link: Int, val subtle: Int)
+internal data class MarkdownStyle(
+    val bodyPx: Float,
+    val density: Float,
+    val text: Int,
+    val link: Int,
+    val subtle: Int,
+    val surface: Int = Color.WHITE
+)
 
 /** Immutable render spans have no async callbacks or view references and can be rebound safely. */
 internal class FormulaSpan(val formula: Drawable, val source: String, val display: Boolean = false) : ReplacementSpan() {
@@ -68,6 +77,7 @@ internal class MarkdownRenderer(context: Context, val style: MarkdownStyle) {
     companion object {
         // JLatexMath uses unsynchronized static symbol/font caches; serialize across all font-size variants.
         private val texMutex = Mutex()
+        private val brTag = Regex("""^<br\s*/?>$""", RegexOption.IGNORE_CASE)
     }
     private val variants = LruCache<MarkdownStyle, MarkdownRenderer>(12)
     fun withStyle(context: Context, requested: MarkdownStyle): MarkdownRenderer =
@@ -91,63 +101,110 @@ internal class MarkdownRenderer(context: Context, val style: MarkdownStyle) {
     internal var parseCount = 0
         private set
 
+    private fun buildFormulaDrawable(source: String, display: Boolean): Drawable =
+        JLatexMathDrawable.builder(source)
+            .textSize(style.bodyPx * if (display) 1.18f else 1.10f)
+            .color(style.text)
+            .align(JLatexMathDrawable.ALIGN_LEFT)
+            .fitCanvas(false)
+            .build()
+            .also { built ->
+                require(built.intrinsicWidth > 0 && built.intrinsicHeight > 0) { "Formula rendered empty" }
+            }
+
     private fun formula(latex: String, display: Boolean): Drawable {
         require(latex.isNotBlank()) { "Formula is blank" }
         require(latex.length <= 12000) { "Formula is too large to render safely" }
         val key = "$display:$latex"
-        // Unicode micro glyphs are unsupported or mapped to the wrong font slot.
-        // Use the named math symbol, including when a unit is wrapped in \text{}.
+        formulaCache.get(key)?.let { return it }
+        // Adapt unsupported macros, environments, and Unicode glyphs only at the drawing boundary.
         // Stored Markdown, FormulaSpan.source and copied source stay intact.
-        return formulaCache.get(key) ?: JLatexMathDrawable.builder(formulaDrawingSource(latex))
-            .textSize(style.bodyPx * if (display) 1.18f else 1.10f).color(style.text)
-            .align(JLatexMathDrawable.ALIGN_LEFT).fitCanvas(false).build().also { built ->
-                require(built.intrinsicWidth > 0 && built.intrinsicHeight > 0) { "Formula rendered empty" }
-                formulaCache.put(key, built)
+        val adapted = formulaDrawingSource(latex)
+        val built = runCatching { buildFormulaDrawable(adapted, display) }
+            .recoverCatching {
+                // Retry once after trimming outer whitespace and stray trailing line breaks.
+                val trimmed = adapted.trim().removeSuffix("\\\\").trim()
+                require(trimmed.isNotBlank() && trimmed != adapted) { "Formula retry skipped" }
+                buildFormulaDrawable(trimmed, display)
             }
+            .getOrThrow()
+        formulaCache.put(key, built)
+        return built
     }
+
     private var renderingSource = ""
     private fun originalMath(latex: String, display: Boolean): String {
         val candidates = if (display) listOf("\\[$latex\\]", "$$\n$latex\n$$", "$$$latex$$")
             else listOf("\$$latex\$", "$$$latex$$", "\\($latex\\)")
         return candidates.firstOrNull { renderingSource.contains(it) } ?: candidates.first()
     }
+
+    /**
+     * Explicit named MarkwonPlugin that declares hard dependencies on CorePlugin and JLatexMathPlugin.
+     * This guarantees Markwon's RegistryImpl always configures our custom visitors last, preventing
+     * JLatexMathPlugin's unscheduled AsyncDrawableSpan or CorePlugin's defaults from overriding them.
+     */
+    private class RendererMarkwonPlugin(private val renderer: MarkdownRenderer) : AbstractMarkwonPlugin() {
+        override fun configure(registry: MarkwonPlugin.Registry) {
+            registry.require(CorePlugin::class.java)
+            registry.require(JLatexMathPlugin::class.java)
+            registry.require(TablePlugin::class.java)
+            registry.require(TaskListPlugin::class.java)
+            registry.require(StrikethroughPlugin::class.java)
+        }
+
+        override fun configureTheme(builder: MarkwonTheme.Builder) {
+            val style = renderer.style
+            builder.blockMargin((style.bodyPx * 1.5f).roundToInt()).bulletWidth((4 * style.density).roundToInt())
+                .headingTextSizeMultipliers(floatArrayOf(26f / 16, 22f / 16, 20f / 16, 18f / 16, 1f, 1f))
+                .headingBreakHeight(0).linkColor(style.link).listItemColor(style.link)
+                .blockQuoteColor(style.link).blockQuoteWidth((3 * style.density).roundToInt())
+                .codeTextColor(style.text).codeBackgroundColor(style.subtle)
+                .codeBlockTextColor(style.text).codeBlockBackgroundColor(style.subtle)
+        }
+
+        override fun configureVisitor(builder: MarkwonVisitor.Builder) {
+            builder.on(SoftLineBreak::class.java) { visitor, _ -> visitor.forceNewLine() }
+            // Honor <br> / <br/> as line breaks (essential inside GFM table cells), while preserving
+            // literal angle-bracket tokens like <int>, <stdio.h>, <T> instead of dropping them.
+            builder.on(HtmlInline::class.java) { visitor, node ->
+                if (brTag.matches(node.literal)) visitor.forceNewLine()
+                else visitor.builder().append(node.literal)
+            }
+            builder.on(HtmlBlock::class.java) { visitor, node ->
+                visitor.blockStart(node)
+                visitor.builder().append(node.literal.trimEnd('\n'))
+                visitor.blockEnd(node)
+            }
+            builder.on(JLatexMathNode::class.java) { visitor, node -> appendMath(visitor, node.latex(), false) }
+            builder.on(JLatexMathBlock::class.java) { visitor, node ->
+                visitor.blockStart(node)
+                appendMath(visitor, node.latex(), true)
+                visitor.blockEnd(node)
+            }
+        }
+
+        private fun appendMath(visitor: MarkwonVisitor, latex: String, display: Boolean) {
+            // Invalid formulas remain readable; the visitor continues with the following nodes.
+            val drawable = runCatching { renderer.formula(latex, display) }.getOrNull()
+            if (drawable == null) visitor.builder().append(renderer.originalMath(latex, display))
+            else visitor.builder().append(latex.replace('\n', ' '), FormulaSpan(drawable, latex, display))
+        }
+    }
+
     private val markwon: Markwon = Markwon.builder(context.applicationContext)
         .usePlugin(MarkwonInlineParserPlugin.create())
         .usePlugin(JLatexMathPlugin.create(style.bodyPx) { it.inlinesEnabled(true) })
-        .usePlugin(TablePlugin.create(context.applicationContext))
-        .usePlugin(TaskListPlugin.create(context.applicationContext))
+        .usePlugin(TablePlugin.create { builder ->
+            builder.tableBorderColor(style.subtle)
+                .tableBorderWidth(style.density.roundToInt().coerceAtLeast(1))
+                .tableCellPadding((8 * style.density).roundToInt())
+                .tableHeaderRowBackgroundColor(style.subtle)
+        })
+        .usePlugin(TaskListPlugin.create(style.link, style.link, style.surface))
         .usePlugin(StrikethroughPlugin.create())
-        .usePlugin(object : AbstractMarkwonPlugin() {
-            override fun configureTheme(builder: MarkwonTheme.Builder) {
-                builder.blockMargin((style.bodyPx * 1.5f).roundToInt()).bulletWidth((4 * style.density).roundToInt())
-                    .headingTextSizeMultipliers(floatArrayOf(26f / 16, 22f / 16, 20f / 16, 18f / 16, 1f, 1f))
-                    .headingBreakHeight(0).linkColor(style.link).listItemColor(style.link)
-                    .blockQuoteColor(style.link).blockQuoteWidth((3 * style.density).roundToInt())
-                    .codeTextColor(style.text).codeBackgroundColor(style.subtle)
-            }
-            override fun configureVisitor(builder: MarkwonVisitor.Builder) {
-                builder.on(SoftLineBreak::class.java) { visitor, _ -> visitor.forceNewLine() }
-                // Preserve literal angle-bracket tokens like <int>, <stdio.h>, <T> instead of dropping them as raw HTML.
-                builder.on(HtmlInline::class.java) { visitor, node -> visitor.builder().append(node.literal) }
-                builder.on(HtmlBlock::class.java) { visitor, node ->
-                    visitor.blockStart(node)
-                    visitor.builder().append(node.literal.trimEnd('\n'))
-                    visitor.blockEnd(node)
-                }
-                builder.on(JLatexMathNode::class.java) { visitor, node -> appendMath(visitor, node.latex(), false) }
-                builder.on(JLatexMathBlock::class.java) { visitor, node ->
-                    visitor.blockStart(node)
-                    appendMath(visitor, node.latex(), true)
-                    visitor.blockEnd(node)
-                }
-            }
-            private fun appendMath(visitor: MarkwonVisitor, latex: String, display: Boolean) {
-                // Invalid formulas remain readable; the visitor continues with the following nodes.
-                val drawable = runCatching { formula(latex, display) }.getOrNull()
-                if (drawable == null) visitor.builder().append(originalMath(latex, display))
-                else visitor.builder().append(latex.replace('\n', ' '), FormulaSpan(drawable, latex, display))
-            }
-        }).build()
+        .usePlugin(RendererMarkwonPlugin(this))
+        .build()
 
     // LruCache.get is synchronized; a title can reuse a finished render before its first frame.
     fun cachedDocument(source: String, availableWidth: Int): MarkdownDocument? = documents.get("$availableWidth:$source")
@@ -156,15 +213,16 @@ internal class MarkdownRenderer(context: Context, val style: MarkdownStyle) {
         val key = "$availableWidth:$source"
         documents.get(key)?.let { return@withLock it }
         coroutineContext.ensureActive()
-        renderingSource = source
+        val unified = source.replace("\r\n", "\n").replace('\r', '\n')
+        renderingSource = unified
         try {
-        val strong = StrongMarkdown.prepare(MathMarkdown.normalize(source))
-        val root = markwon.parse(strong.source)
-        strong.applyTo(root)
-        parseCount++
-        val blocks = renderChildren(root, availableWidth)
-        coroutineContext.ensureActive()
-        MarkdownDocument(blocks, source).also { documents.put(key, it) }
+            val strong = StrongMarkdown.prepare(MathMarkdown.normalize(unified))
+            val root = markwon.parse(strong.source)
+            strong.applyTo(root)
+            parseCount++
+            val blocks = renderChildren(root, availableWidth)
+            coroutineContext.ensureActive()
+            MarkdownDocument(blocks, source).also { documents.put(key, it) }
         } finally { renderingSource = "" }
     }
 
@@ -186,13 +244,17 @@ internal class MarkdownRenderer(context: Context, val style: MarkdownStyle) {
                     // Keep the quote as an actual container. Wide equations scroll inside its
                     // continuous background/rule instead of becoming unrelated top-level cards.
                     val inset = (24 * style.density + style.bodyPx * 1.5f).roundToInt()
-                    blocks += MarkdownBlock(MarkdownKind.QUOTE, children = renderChildren(current, (width - inset).coerceAtLeast(1)))
+                    val quoteChildren = renderChildren(current, (width - inset).coerceAtLeast(1))
+                    if (quoteChildren.isNotEmpty()) blocks += MarkdownBlock(MarkdownKind.QUOTE, children = quoteChildren)
                 }
                 else -> {
                     val kind = when (current) { is Heading -> MarkdownKind.HEADING; is ListBlock -> MarkdownKind.LIST; else -> MarkdownKind.BODY }
-                    val parts = splitMath(markwon.render(current), kind, width)
-                    if (kind == MarkdownKind.LIST && parts.size > 1) blocks += MarkdownBlock(kind, children = parts)
-                    else blocks += parts
+                    val rendered = runCatching { markwon.render(current) }.getOrNull()
+                    if (rendered != null) {
+                        val parts = splitMath(rendered, kind, width)
+                        if (kind == MarkdownKind.LIST && parts.size > 1) blocks += MarkdownBlock(kind, children = parts)
+                        else blocks += parts
+                    }
                 }
             }
             node = current.next
@@ -272,6 +334,10 @@ internal class MarkdownRenderer(context: Context, val style: MarkdownStyle) {
             }
         }
         visit(node)
-        return MarkdownBlock(MarkdownKind.TABLE, rows = rows, alignment = alignments)
+        val columnCount = rows.maxOfOrNull { it.size } ?: 0
+        val normalizedRows = if (columnCount == 0) rows else rows.map { row ->
+            if (row.size >= columnCount) row else row + List(columnCount - row.size) { "" }
+        }
+        return MarkdownBlock(MarkdownKind.TABLE, rows = normalizedRows, alignment = alignments)
     }
 }

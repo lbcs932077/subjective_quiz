@@ -1,3 +1,14 @@
+# 2.10.1（391）— 2026-12-04
+
+### 修复正式包 LaTeX 公式与 Markdown 渲染失效（R8 混淆保护）
+- 根治 `v2.10.0` 开启 R8 混淆压缩后，正式包内公式退化为未渲染纯源码、行内公式错位及长公式右侧被截断的问题：补充 `proguard-rules.pro` 中 Markwon、CommonMark 与 JLaTeXMath 反射类/宏/环境的完整混淆保护规则，防止 R8 将 `CorePlugin` 与自定义插件横向合并导致插件注册顺序错乱，同时保护 JLaTeXMath 内部反射加载的宏与环境。
+- 将 `MarkdownRenderer` 内自定义插件升级为显式命名的 `RendererMarkwonPlugin` 并通过 `registry.require(...)` 声明对 `CorePlugin`、`JLatexMathPlugin`、`TablePlugin`、`TaskListPlugin`、`StrikethroughPlugin` 的硬依赖，从架构层确保自定义节点渲染优先级恒定生效。
+
+### Markdown 与 LaTeX 渲染引擎全面增强
+- **多形态公式规范化（`MathMarkdown`）**：统一处理 Windows/剪贴板 CRLF（`\r\n`）换行；支持独立成行的单行 `$$...$$` 与首尾同行多行公式块（如 `$$\begin{cases}...\end{cases}$$`、引用内多行 `> $$\begin{aligned}...$$`）自动规范为块级公式；自动识别顶层裸 LaTeX 环境（`align*`、`equation*`、`gather*` 等）；增加货币防误判守卫（避免 `$5 到 $10` 被误解析为公式）；保护 GFM 表格行内公式中的 `|` 与 `\|`（如 `$|x|$`、`$P(A|B)$`、`$\|x\|$`）不再被误切分为表格列。
+- **JLaTeXMath 兼容适配（`FormulaGlyphs`）**：在不改动原文源码的前提下，于绘制边界自动适配 JLaTeXMath 0.2.0 原生缺失的常见环境（`align*`、`gather*`、`equation`/`equation*`、`multline*`、`eqnarray*`、`dcases`、`rcases`、`pmatrix*`/`bmatrix*`、`subarray`）、宏命令（`\bm`/`\pmb`、`\textnormal`、`\lvert`/`\rvert`、`\coloneqq`、`\lcm`、`\qed`、`\enspace`、`\notag`/`\nonumber`、`\label`、`\tag`、`\cancel`、`\color`）与常见 Unicode 数学符号／全角运算符，同时保留 `\text{...}` 中文内容原样输出；支持公式末尾多余换行容错重试。
+- **富文本细节与健壮性**：支持行内 `<br>` / `<br/>` 换行（适配多行表格单元格）同时继续原样保留 `<int>`、`<stdio.h>`、`<T>` 等尖括号文本；修复 `TaskListPlugin` 与嵌套代码块／表格在深色模式下的主题配色及不规则表格列边框对齐；保护链接 URL 内的 `**` 不被粗体预处理误改，防止未闭合 `**` 跨标题／代码块／公式块泄漏；为链接点击增加异常兜底避免非法链接触发闪退；扩充知识点标题 LaTeX 识别词表并新增覆盖上述场景的单元测试（共 157 项 JVM 单测全绿）。
+
 # 2.10.0（390）— 2026-12-04
 
 ### 持久化架构升级（SQLite WAL + FTS5）与领域拆分

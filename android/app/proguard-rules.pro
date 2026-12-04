@@ -21,5 +21,18 @@
 # OpenCV JNI bridge classes must not be stripped/obfuscated
 -keep class org.opencv.** { *; }
 
+# Markwon plugins rely on exact runtime class identity (RegistryImpl checks
+# CorePlugin.class.isAssignableFrom to order plugins; R8 horizontal class merging
+# into CorePlugin would reorder plugins and let JLatexMathPlugin/CorePlugin
+# overwrite custom visitors). CommonMark AST nodes are used as map keys.
+-keep class * implements io.noties.markwon.MarkwonPlugin { *; }
+-keep class io.noties.markwon.** { *; }
+-keep class org.commonmark.** { *; }
+
+# JLaTeXMath uses reflection for macros, environments, XML formula definitions,
+# constants, colors, and alphabet registrations.
+-keep class org.scilab.forge.jlatexmath.** { *; }
+-keep class ru.noties.jlatexmath.** { *; }
+
 # Ktor / SLF4J optional static binder
 -dontwarn org.slf4j.**

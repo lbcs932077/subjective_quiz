@@ -5,22 +5,26 @@ internal object TitleMarkdown {
     data class Prepared(val source: String, val markdown: String, val inferred: List<String>)
     private data class Token(val end: Int, val command: Boolean = false, val valid: Boolean = true)
 
-    private val commands = ("notin in ni owns times div cdot cdots ldots dots pm mp le leq ge geq ne neq " +
-        "equiv approx sim simeq propto subset subseteq supset supseteq cap cup setminus emptyset varnothing " +
-        "forall exists nexists neg land lor wedge vee implies iff to rightarrow leftarrow leftrightarrow " +
-        "Rightarrow Leftarrow Leftrightarrow mapsto infty partial nabla sum prod int iint iiint oint " +
-        "lim min max sup inf sin cos tan cot sec csc arcsin arccos arctan log ln exp det gcd " +
+    private val commands = ("notin in ni owns times div cdot cdots ldots dots vdots ddots pm mp le leq ge geq ne neq " +
+        "equiv approx sim simeq cong propto subset subseteq supset supseteq subsetneq supsetneq cap cup setminus emptyset varnothing " +
+        "forall exists nexists neg lnot land lor wedge vee implies impliedby iff to rightarrow leftarrow leftrightarrow " +
+        "Rightarrow Leftarrow Leftrightarrow mapsto xrightarrow xleftarrow infty partial nabla sum prod int iint iiint oint " +
+        "lim min max sup inf sin cos tan cot sec csc arcsin arccos arctan sinh cosh tanh log ln exp det gcd lcm " +
         "alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa lambda mu nu xi " +
         "pi varpi rho varrho sigma varsigma tau upsilon phi varphi chi psi omega " +
         "Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega " +
-        "frac dfrac tfrac sqrt text operatorname mathrm mathbf mathit mathbb mathcal mathsf mathtt " +
-        "overline underline vec hat widehat bar tilde widetilde left right langle rangle lvert rvert " +
-        "lVert rVert vert Vert big Big bigg Bigg quad qquad space angle degree ell Re Im").split(' ').toSet()
-    private val arguments = mapOf("frac" to 2, "dfrac" to 2, "tfrac" to 2, "sqrt" to 1,
-        "text" to 1, "operatorname" to 1, "mathrm" to 1, "mathbf" to 1, "mathit" to 1,
-        "mathbb" to 1, "mathcal" to 1, "mathsf" to 1, "mathtt" to 1,
-        "overline" to 1, "underline" to 1, "vec" to 1, "hat" to 1, "widehat" to 1,
-        "bar" to 1, "tilde" to 1, "widetilde" to 1)
+        "frac dfrac tfrac cfrac binom dbinom tbinom sqrt text textbf textit textrm textnormal operatorname " +
+        "mathrm mathbf mathit mathbb mathcal mathfrak mathsf mathtt boldsymbol bm pmb boxed " +
+        "overline underline overbrace underbrace vec hat widehat bar tilde widetilde dot ddot " +
+        "overset underset stackrel left right langle rangle lvert rvert lVert rVert vert Vert big Big bigg Bigg " +
+        "quad qquad space angle degree ell Re Im because therefore perp parallel oplus otimes circ coloneqq qed").split(' ').toSet()
+    private val arguments = mapOf("frac" to 2, "dfrac" to 2, "tfrac" to 2, "cfrac" to 2,
+        "binom" to 2, "dbinom" to 2, "tbinom" to 2, "overset" to 2, "underset" to 2, "stackrel" to 2,
+        "sqrt" to 1, "text" to 1, "textbf" to 1, "textit" to 1, "textrm" to 1, "textnormal" to 1,
+        "operatorname" to 1, "mathrm" to 1, "mathbf" to 1, "mathit" to 1, "boldsymbol" to 1, "bm" to 1, "pmb" to 1,
+        "mathbb" to 1, "mathcal" to 1, "mathfrak" to 1, "mathsf" to 1, "mathtt" to 1, "boxed" to 1,
+        "overline" to 1, "underline" to 1, "overbrace" to 1, "underbrace" to 1, "vec" to 1, "hat" to 1, "widehat" to 1,
+        "bar" to 1, "tilde" to 1, "widetilde" to 1, "dot" to 1, "ddot" to 1, "xrightarrow" to 1, "xleftarrow" to 1)
     private val commandPattern = Regex("""\\([A-Za-z]+)""")
     private val locations = Regex("""(?i)(?:[A-Z]:[\\/]|\\\\|https?://|file://|mailto:)[^\s]+""")
     private val fences = Regex("""(?m)^[ \t]*(?:>[ \t]?)*(?:[-*+] |[0-9]+[.)] )?(`{3,}|~{3,})([^\n]*)$""")

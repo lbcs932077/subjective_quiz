@@ -96,7 +96,14 @@ internal fun rememberMarkdownRenderer(fontSize: androidx.compose.ui.unit.TextUni
     val context = LocalContext.current
     val density = LocalDensity.current
     val scheme = MaterialTheme.colorScheme
-    val style = MarkdownStyle(with(density) { fontSize.toPx() }, density.density, scheme.onSurface.toArgb(), scheme.primary.toArgb(), scheme.surfaceVariant.toArgb())
+    val style = MarkdownStyle(
+        with(density) { fontSize.toPx() },
+        density.density,
+        scheme.onSurface.toArgb(),
+        scheme.primary.toArgb(),
+        scheme.surfaceVariant.toArgb(),
+        scheme.surface.toArgb()
+    )
     return LocalMarkdownRenderer.current?.withStyle(context, style) ?: remember(context, style) { MarkdownRenderer(context, style) }
 }
 
@@ -330,7 +337,7 @@ private fun textView(context: android.content.Context, style: MarkdownStyle, act
                 if (x >= lines.getLineLeft(line) && x <= lines.getLineRight(line)) {
                     val offset = lines.getOffsetForHorizontal(line, x)
                     val link = spanned.getSpans(offset, offset, URLSpan::class.java).firstOrNull()
-                    if (link != null) { link.onClick(this); return@setOnTouchListener true }
+                    if (link != null) { runCatching { link.onClick(this) }; return@setOnTouchListener true }
                 }
             }
         }
@@ -391,11 +398,13 @@ private fun TableBlockView(block: MarkdownBlock, style: MarkdownStyle, modifier:
     val header = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .45f).toArgb()
     val line = MaterialTheme.colorScheme.outlineVariant.toArgb()
     val scroll = rememberScrollState()
+    val tableKey = remember(block, style, header, line) { listOf(block, style, header, line) }
     AndroidView(
         modifier = modifier.fillMaxWidth().testTag("markdown-table").clipToBounds().horizontalScroll(scroll),
         factory = { context -> TableLayout(context) },
+        onReset = { table -> table.tag = null },
         update = { table ->
-            if (table.tag !== block) {
+            if (table.tag != tableKey) {
                 table.removeAllViews()
                 block.rows.forEachIndexed { index, row ->
                     val tableRow = TableRow(table.context)
@@ -413,7 +422,7 @@ private fun TableBlockView(block: MarkdownBlock, style: MarkdownStyle, modifier:
                     }
                     table.addView(tableRow)
                 }
-                table.tag = block
+                table.tag = tableKey
             }
         }
     )

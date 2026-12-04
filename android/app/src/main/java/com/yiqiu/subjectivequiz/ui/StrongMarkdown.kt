@@ -5,10 +5,12 @@ import org.commonmark.node.StrongEmphasis
 import org.commonmark.node.Text
 
 /** Accept paired ** around Chinese text, including a space before the closing marker.
- * Code, escaped stars, math and unmatched/triple delimiters keep their original meaning.
+ * Code, escaped stars, math, link destinations and unmatched/triple delimiters keep their original meaning.
  * Only the rendering input is changed; editor/copy/backup source remains untouched.
  */
 internal object StrongMarkdown {
+    private val thematicBreak = Regex("""^ {0,3}(?:([-*_])\s*){3,}$""")
+
     class Prepared(val source: String, private val open: String, private val close: String) {
         fun applyTo(root: Node) {
             fun visit(parent: Node) {
@@ -69,13 +71,49 @@ internal object StrongMarkdown {
             if (source[at] == '\n') {
                 var next = at + 1
                 while (next < source.length && source[next] in " \t\r") next++
-                if (next < source.length && source[next] == '\n') opening = null
+                if (next < source.length && source[next] == '\n') {
+                    opening = null
+                } else if (next < source.length) {
+                    val lineEnd = source.indexOf('\n', next).let { if (it < 0) source.length else it }
+                    val nextLine = source.substring(next, lineEnd)
+                    if (nextLine.startsWith("#") || nextLine.startsWith("```") || nextLine.startsWith("~~~") ||
+                        nextLine.trim() == "$$" || thematicBreak.matches(nextLine)
+                    ) {
+                        opening = null
+                    }
+                }
             }
             if (code[at] || escaped(at)) { at++; continue }
+            // Protect Markdown link destinations so ** inside URLs is never altered.
+            if (source.startsWith("](", at)) {
+                var end = at + 2
+                var depth = 1
+                while (end < source.length && depth > 0 && source[end] != '\n') {
+                    if (!escaped(end)) {
+                        if (source[end] == '(') depth++
+                        else if (source[end] == ')') depth--
+                    }
+                    end++
+                }
+                at = end
+                continue
+            }
             // MathMarkdown has already normalized all formulas to paired dollars.
             if (source.startsWith("$$", at)) {
-                val end = source.indexOf("$$", at + 2)
-                if (end >= 0) { at = end + 2; continue }
+                var search = at + 2
+                var end = -1
+                while (search < source.length - 1) {
+                    if (source[search] == '$' && source[search + 1] == '$' && !escaped(search)) {
+                        end = search; break
+                    }
+                    search++
+                }
+                if (end >= 0) {
+                    // Display math spanning lines is a block boundary; clear dangling opening markers.
+                    if (source.substring(at + 2, end).contains('\n')) opening = null
+                    at = end + 2
+                    continue
+                }
             }
             if (source[at] != '*') { at++; continue }
             val start = at
