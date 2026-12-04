@@ -55,9 +55,19 @@ jobs:
         working-directory: android
         run: bash ./gradlew --no-daemon --max-workers=2 :app:testDebugUnitTest :app:assembleRelease
 
+      - name: Prepare Release APK artifact
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          mkdir -p release-assets
+          cp android/app/build/outputs/apk/release/app-release.apk "release-assets/subjective-quiz-${GITHUB_REF_NAME}-arm64.apk"
+          ls -lh release-assets/
+
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: android/app/build/outputs/releases/主观题-*.apk
-          generate_release_notes: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release-assets/*.apk \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes \
+            --latest || gh release upload "$GITHUB_REF_NAME" release-assets/*.apk --clobber
