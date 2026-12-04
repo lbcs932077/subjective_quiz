@@ -23,7 +23,10 @@ jobs:
         with:
           cache-provider: basic
       - name: Install Android platform
-        run: sdkmanager 'platforms;android-34' 'build-tools;34.0.0'
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" 'platforms;android-34' 'build-tools;34.0.0'
       - name: Compile, test, and build isolated APKs
         working-directory: android
         run: bash ./gradlew --no-daemon --max-workers=2 :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest -PisolatedQa
