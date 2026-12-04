@@ -13,7 +13,6 @@
 
 # App namespace — keep data models that may be serialized
 -keep class com.yiqiu.subjectivequiz.state.** { <fields>; }
--keep class com.yiqiu.subjectivequiz.state.** { <fields>; }
 
 # Keep Serializable/Parcelable used by navigation
 -keepclassmembers class * implements java.io.Serializable { *; }

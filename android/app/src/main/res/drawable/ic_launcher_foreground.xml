@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Subtle back card (layered study sheet depth) -->
+    <path
+        android:fillColor="#38FFFFFF"
+        android:pathData="M34,27 L67,27 C70.3,27 73,29.7 73,33 L73,71 C73,74.3 70.3,77 67,77 L34,77 C30.7,77 28,74.3 28,71 L28,33 C28,29.7 30.7,27 34,27 Z" />
+
+    <!-- Primary answer sheet / notebook card -->
+    <path
+        android:fillColor="#FFFDFEFF"
+        android:pathData="M37,31 L69,31 C72.3,31 75,33.7 75,37 L75,74 C75,77.3 72.3,80 69,80 L37,80 C33.7,80 31,77.3 31,74 L31,37 C31,33.7 33.7,31 37,31 Z" />
+
+    <!-- Top amber knowledge-node ribbon accent (signature Example Bank amber) -->
+    <path
+        android:fillColor="#FFE5A952"
+        android:pathData="M39,38.5 L57,38.5 C58.4,38.5 59.5,39.6 59.5,41 C59.5,42.4 58.4,43.5 57,43.5 L39,43.5 C37.6,43.5 36.5,42.4 36.5,41 C36.5,39.6 37.6,38.5 39,38.5 Z" />
+
+    <!-- Subjective answer lines -->
+    <path
+        android:fillColor="#FF5A529F"
+        android:fillAlpha="0.28"
+        android:pathData="M38.5,50 L66.5,50 C67.6,50 68.5,50.9 68.5,52 C68.5,53.1 67.6,54 66.5,54 L38.5,54 C37.4,54 36.5,53.1 36.5,52 C36.5,50.9 37.4,50 38.5,50 Z" />
+    <path
+        android:fillColor="#FF5A529F"
+        android:fillAlpha="0.22"
+        android:pathData="M38.5,58.5 L59.5,58.5 C60.6,58.5 61.5,59.4 61.5,60.5 C61.5,61.6 60.6,62.5 59.5,62.5 L38.5,62.5 C37.4,62.5 36.5,61.6 36.5,60.5 C36.5,59.4 37.4,58.5 38.5,58.5 Z" />
+
+    <!-- Knowledge graph prerequisite nodes & edges at bottom-left -->
+    <path
+        android:strokeColor="#FF2F7D74"
+        android:strokeWidth="2.1"
+        android:strokeLineCap="round"
+        android:pathData="M39.5,70.5 L47.5,68.2 L54.5,71.8" />
+    <path
+        android:fillColor="#FF2F7D74"
+        android:pathData="M39.5,67.8 A2.7,2.7 0 1,0 39.5,73.2 A2.7,2.7 0 1,0 39.5,67.8 Z" />
+    <path
+        android:fillColor="#FF5949B8"
+        android:pathData="M47.5,65.5 A2.7,2.7 0 1,0 47.5,70.9 A2.7,2.7 0 1,0 47.5,65.5 Z" />
+    <path
+        android:fillColor="#FFE5A952"
+        android:pathData="M54.5,69.1 A2.7,2.7 0 1,0 54.5,74.5 A2.7,2.7 0 1,0 54.5,69.1 Z" />
+
+    <!-- Sleek angled stylus / fountain pen badge at bottom-right -->
+    <path
+        android:fillColor="#FF2F7D74"
+        android:pathData="M71,59 A11,11 0 1,0 71,81 A11,11 0 1,0 71,59 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M65.8,73.4 L66.9,69.6 L73.9,62.6 C74.4,62.1 75.3,62.1 75.8,62.6 L77.4,64.2 C77.9,64.7 77.9,65.6 77.4,66.1 L70.4,73.1 L66.6,74.2 C66.0,74.4 65.6,73.9 65.8,73.4 Z" />
+</vector>

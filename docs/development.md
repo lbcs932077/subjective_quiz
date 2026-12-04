@@ -59,11 +59,12 @@ python scripts/test_android.py --serial <emulator-serial> --sdk "$env:ANDROID_HO
 
 - **`com.yiqiu.subjectivequiz.model`**：核心领域模型与编解码，包含 `CatalogModels`、`DeleteCatalog`（级联删除目标与影响模型）、`KnowledgeModels`、`KnowledgePrerequisites`（DAG 校验）、`PracticeSampling`、`MarkdownModels`、`ThemeModels`、`BackupModels`。
 - **`com.yiqiu.subjectivequiz.state`**：
-  - `QuizRepository`：基于 `subjective_quiz_native_v13` SharedPreferences 与 `files/v13/` 资产目录的单一状态源；所有目录变更、知识合并、备份恢复及级联删除（`previewDelete` / `executeDelete` / `previewCompositeUpdate`）均通过单次原子提交落盘，提交成功后异步／顺序回收无引用孤立图片。
+  - `QuizDatabaseStore`：基于原生 SQLite（`subjective_quiz_v13.db`，WAL 日志模式 + FTS5 全文检索索引）的持久化引擎，首次启动自动无损迁移旧版 `subjective_quiz_native_v13` SharedPreferences 数据；非关键写入走独立单线程 IO 队列。
+  - `QuizRepository`：响应式 Compose 状态源与目录门面，按领域委托给 `QuizCascadeDelete`（一步原子级联删除与孤立图片回收）、`QuizBackupManager`（v13 ZIP 导出校验与原子恢复）、`QuizPracticeManager`（练习会话、错题本、收藏与打卡）及 `QuizCodecHelpers`。
   - `KnowledgeDraftStore`：多层前置知识草稿栈、返回栈与级联裁剪（`planCascadePrune` / `applyCascadePrune`）。
   - `AiService`：可选 AI 匹配与描述查找。
 - **`com.yiqiu.subjectivequiz.ui`**：
-  - 设计系统与动效：`AppTheme`（`LocalDarkTheme`、`LocalEffects`、`PageTransition`、`PageEntrance`）、`AppButtons`（主／柔和／描边／文字／危险／图标按钮分级）、`AppCards`、`AppTopBar`、`LiquidGlass`、`KnowledgeSheet`、`UiDialogs`（含 `CascadeDeleteDialog`）。
+  - 设计系统、触感与动效：`AppTheme`（`LocalDarkTheme`、`LocalEffects`、`AppMotion` 物理弹簧体系、`PageTransition`、`PageEntrance`）、`AppHaptics`（API 26–34+ 分级线性马达触感引擎）、`AppButtons`（主／柔和／描边／文字／危险／图标按钮分级）、`AppCards`、`AppTopBar`、`LiquidGlass`、`KnowledgeSheet`、`UiDialogs`（含 `CascadeDeleteDialog`）。
   - Markdown 与公式渲染：`MarkdownDocument`（全局 `texMutex` 串行保护 `JLatexMath` 渲染、有界样式缓存与 `<tag>` 文本保护）、`TitleMarkdownRendering`（`KnowledgeTitleTextView` 安全复用与窗口挂载恢复）、`MarkdownViews`。
   - 业务界面：`QuizApp`、`HomeScreen`、`BankScreens`、`SubjectUi`、`KnowledgeDirectory`、`KnowledgeScreens`、`KnowledgeLearningScreens`、`KnowledgeWorkflow`、`NoteScreen`、`QuestionEditorScreen`、`StudyScreens`、`LibraryScreens`、`ProfileScreen`、`SettingsScreen`、`DataScreens`、`OriginalImageViewer`、`ScanScreen`。
 - **`com.yiqiu.subjectivequiz.image` & `com.docshot`**：原图保留、局部自适应扫描滤波与透视裁剪。
