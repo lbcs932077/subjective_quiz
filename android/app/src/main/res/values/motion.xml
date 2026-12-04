@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Animation.Study.Sheet" parent="@android:style/Animation.Dialog">
+        <item name="android:windowEnterAnimation">@anim/study_sheet_enter</item>
+        <item name="android:windowExitAnimation">@anim/study_sheet_exit</item>
+    </style>
+    <style name="Animation.Study.Dialog" parent="@android:style/Animation.Dialog">
+        <item name="android:windowEnterAnimation">@anim/study_dialog_enter</item>
+        <item name="android:windowExitAnimation">@anim/study_dialog_exit</item>
+    </style>
+</resources>

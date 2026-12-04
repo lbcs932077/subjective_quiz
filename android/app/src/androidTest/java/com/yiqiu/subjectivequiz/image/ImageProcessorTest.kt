@@ -1,0 +1,205 @@
+package com.yiqiu.subjectivequiz.image
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.net.Uri
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.yiqiu.subjectivequiz.model.ScanFilter
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.BeforeClass
+import org.junit.Assert.assertArrayEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.opencv.android.OpenCVLoader
+import java.io.File
+import kotlin.math.abs
+
+@RunWith(AndroidJUnit4::class)
+class ImageProcessorTest {
+    companion object {
+        @JvmStatic
+        @BeforeClass
+        fun initOpenCv() {
+            OpenCVLoader.initLocal()
+        }
+    }
+
+    private val context: Context get() = ApplicationProvider.getApplicationContext()
+
+    private fun documentBitmap(): Bitmap {
+        val bitmap = Bitmap.createBitmap(900, 1200, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.rgb(96, 96, 96))
+        canvas.drawRect(60f, 80f, 840f, 1120f, Paint().apply { color = Color.WHITE })
+        val line = Paint().apply { color = Color.BLACK; strokeWidth = 6f }
+        var y = 180f
+        while (y < 1060f) {
+            canvas.drawLine(120f, y, 780f, y, line)
+            y += 60f
+        }
+        return bitmap
+    }
+
+    private fun saveToCache(bitmap: Bitmap, name: String): File =
+        File(context.cacheDir, name).also { f -> f.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+
+    @Test
+    fun detectsDocumentEdges() {
+        val file = saveToCache(documentBitmap(), "doc-detect.png")
+        val loaded = ImageProcessor.load(context, Uri.fromFile(file), 1600)
+        val corners = ImageProcessor.detect(loaded)
+        assertEquals(4, corners.size)
+        val expected = listOf(
+            60f / 900, 80f / 1200,
+            840f / 900, 80f / 1200,
+            840f / 900, 1120f / 1200,
+            60f / 900, 1120f / 1200
+        )
+        corners.forEachIndexed { i, p ->
+            assertEquals(expected[i * 2], p.x, 0.08f)
+            assertEquals(expected[i * 2 + 1], p.y, 0.08f)
+        }
+    }
+
+    @Test
+    fun appliesEveryFilterAndRotationOnLocalFile() {
+        val file = saveToCache(documentBitmap(), "doc-process.png")
+        val uri = Uri.fromFile(file)
+        val original = ImageProcessor.load(context, uri, 1600)
+        val full = ImageProcessor.fullFrameNormalized()
+
+        ScanFilter.entries.forEach { filter ->
+            val image = ImageProcessor.processAndSave(context, uri, full, false, 0, filter)
+            assertTrue("filter=$filter", File(image.localPath).isFile)
+            assertTrue("filter=$filter", image.sizeBytes > 0)
+            assertEquals(original.width, image.width ?: 0)
+            assertEquals(original.height, image.height ?: 0)
+            assertEquals(filter, image.scanFilter)
+        }
+
+        val rotated = ImageProcessor.processAndSave(context, uri, full, false, 1, ScanFilter.ORIGINAL)
+        assertEquals(original.height, rotated.width ?: 0)
+        assertEquals(original.width, rotated.height ?: 0)
+
+        // Re-processing an already saved local file must work through the file:// source path.
+        val reloaded = ImageProcessor.load(context, Uri.fromFile(File(rotated.localPath)), 1600)
+        assertNotNull(reloaded)
+        assertTrue(reloaded.width > 0 && reloaded.height > 0)
+    }
+
+    @Test
+    fun untouchedImagesKeepTheirExactSourceBytes() {
+        val opaque = saveToCache(documentBitmap(), "doc-opaque.png")
+        val opaqueResult = ImageProcessor.processAndSave(context, Uri.fromFile(opaque), ImageProcessor.fullFrameNormalized(), false, 0, ScanFilter.ORIGINAL)
+        assertArrayEquals(opaque.readBytes(), File(opaqueResult.localPath).readBytes())
+
+        val transparentBitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.TRANSPARENT) }
+        val transparent = saveToCache(transparentBitmap, "doc-transparent.png")
+        val transparentResult = ImageProcessor.processAndSave(context, Uri.fromFile(transparent), ImageProcessor.fullFrameNormalized(), false, 0, ScanFilter.ORIGINAL)
+        assertArrayEquals(transparent.readBytes(),File(transparentResult.localPath).readBytes())
+    }
+
+    @Test
+    fun rectifiesScannedDocument() {
+        val file = saveToCache(documentBitmap(), "doc-scan.png")
+        val uri = Uri.fromFile(file)
+        val loaded = ImageProcessor.load(context, uri, 1600)
+        val corners = ImageProcessor.detect(loaded)
+        val image = ImageProcessor.processAndSave(context, uri, corners, true, 0, ScanFilter.GRAYSCALE)
+        assertTrue(File(image.localPath).isFile)
+        val ratio = (image.width ?: 0).toFloat() / (image.height ?: 1)
+        assertTrue("ratio=$ratio", abs(ratio - 780f / 1040f) < 0.12f)
+    }
+
+    @Test fun rectangleDragKeepsAxisAlignmentAndMinimumSize() {
+        val original = CropBounds(0.2f, 0.25f, 0.8f, 0.75f)
+        val corner = RectangleSelection.drag(original, CropHandle.TOP_LEFT, 0.1f, 0.1f)
+        assertEquals(0.3f, corner.left, 0.001f)
+        assertEquals(0.35f, corner.top, 0.001f)
+        assertEquals(original.right, corner.right, 0.001f)
+        assertTrue(ImageProcessor.validCorners(corner.corners()))
+        val edge = RectangleSelection.drag(corner, CropHandle.RIGHT, -0.9f, 0f)
+        assertTrue(edge.right - edge.left >= 0.06f - 0.001f)
+        val moved = RectangleSelection.drag(original, CropHandle.MOVE, 0.5f, 0.5f)
+        assertEquals(1f, moved.right, 0.001f)
+        assertEquals(1f, moved.bottom, 0.001f)
+        assertEquals(original.right - original.left, moved.right - moved.left, 0.001f)
+        val rotated = ImageProcessor.rotate(original.corners())
+        assertTrue(ImageProcessor.validCorners(rotated))
+        assertEquals(original.bottom - original.top, rotated[1].x - rotated[0].x, 0.001f)
+    }
+
+    @Test fun normalRectangleCropAndRotationSaveSelectedPixels() {
+        val uri = Uri.fromFile(saveToCache(documentBitmap(), "rect-crop.png"))
+        val bounds = CropBounds(0.2f, 0.25f, 0.8f, 0.75f)
+        val cropped = ImageProcessor.processAndSave(context, uri, bounds.corners(), false, 0, ScanFilter.BLACK_WHITE)
+        assertEquals(540, cropped.width)
+        assertEquals(600, cropped.height)
+        assertEquals(ScanFilter.BLACK_WHITE, cropped.scanFilter)
+        val rotatedBounds = ImageProcessor.rotate(bounds.corners())
+        val rotated = ImageProcessor.processAndSave(context, uri, rotatedBounds, false, 1, ScanFilter.BLACK_WHITE)
+        assertEquals(600, rotated.width)
+        assertEquals(540, rotated.height)
+    }
+
+    @Test fun rotatingScanKeepsClockwiseCornerOrderAndRotatedAspectRatio() {
+        val corners = ImageProcessor.rotate(ImageProcessor.fullFrameNormalized())
+        assertEquals(ImageProcessor.fullFrameNormalized(), corners)
+        val uri = Uri.fromFile(saveToCache(documentBitmap(), "rotate-scan.png"))
+        val result = ImageProcessor.processAndSave(context, uri, corners, true, 1, ScanFilter.ORIGINAL)
+        assertTrue(result.width!! > result.height!!)
+    }
+
+    @Test fun rejectsCrossedAndCollapsedScanCorners() {
+        val full = ImageProcessor.fullFrameNormalized()
+        assertTrue(ImageProcessor.validCorners(full))
+        org.junit.Assert.assertFalse(ImageProcessor.validCorners(listOf(full[0], full[2], full[1], full[3])))
+        org.junit.Assert.assertFalse(ImageProcessor.validCorners(List(4) { full[0] }))
+    }
+    @Test fun allNewImageKindsUseV13AndNeverModifyTheLegacyArea() {
+        check(context.packageName.endsWith(".qa"))
+        val legacy = File(context.filesDir, "v12/question_assets/image210-sentinel.bin").apply { parentFile!!.mkdirs(); writeText("legacy-image") }
+        val before = legacy.readBytes()
+        val source = Uri.fromFile(saveToCache(documentBitmap(), "namespace210.png"))
+        val question = ImageProcessor.processAndSave(context, source, ImageProcessor.fullFrameNormalized(), false, 0, ScanFilter.ORIGINAL)
+        val avatar = ImageProcessor.saveAvatar(context, source)
+        val background = ImageProcessor.saveProfileBackground(context, source)
+        listOf(question.localPath to com.yiqiu.subjectivequiz.state.StorageNames.ASSETS,
+            avatar to com.yiqiu.subjectivequiz.state.StorageNames.PROFILE,
+            background to com.yiqiu.subjectivequiz.state.StorageNames.BACKGROUND).forEach { (path, directory) ->
+            assertEquals(File(context.filesDir, directory).canonicalFile, File(path).canonicalFile.parentFile)
+            assertTrue(File(path).isFile)
+        }
+        assertTrue(before.contentEquals(legacy.readBytes()))
+    }
+
+
+    @Test fun savedBlackWhiteCropMatchesPreviewPixelsAndKeepsDiagramStrokes() {
+        val source = Bitmap.createBitmap(2400, 1800, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(source); canvas.drawColor(Color.WHITE)
+        val paint = Paint().apply { color = Color.rgb(130, 130, 130); strokeWidth = 18f; isAntiAlias = true }
+        canvas.drawLine(400f, 800f, 2000f, 800f, paint)
+        canvas.drawLine(900f, 400f, 900f, 1400f, paint)
+        canvas.drawRect(1200f, 600f, 1500f, 900f, Paint(paint).apply { style = Paint.Style.STROKE; strokeWidth = 8f })
+        val uri = Uri.fromFile(saveToCache(source, "faint-diagram.png")); source.recycle()
+        val loaded = ImageProcessor.load(context, uri, ImageProcessor.WORKING_MAX_SIDE)
+        val preview = ImageProcessor.applyScanFilter(loaded, ScanFilter.BLACK_WHITE)
+        val bounds = CropBounds(.2f, .2f, .8f, .8f)
+        val saved = ImageProcessor.savePrepared(context, uri, preview, bounds.corners(), false, ScanFilter.BLACK_WHITE)
+        val actual = android.graphics.BitmapFactory.decodeFile(saved.localPath)
+        val expected = Bitmap.createBitmap(preview, 480, 360, 1440, 1080)
+        assertTrue("B&W output must use lossless encoding", saved.localPath.endsWith(".png"))
+        assertTrue("Saved crop must contain the exact preview pixels", expected.sameAs(actual))
+        assertTrue("Diagram line center must stay dark", Color.red(preview.getPixel(1300,800)) < 40)
+        val reprocessed = ImageProcessor.processAndSave(context, uri, bounds.corners(), false, 0, ScanFilter.BLACK_WHITE)
+        val second = android.graphics.BitmapFactory.decodeFile(reprocessed.localPath)
+        assertTrue("Preview and direct processing use the same pixel pipeline", expected.sameAs(second))
+        second.recycle(); actual.recycle(); expected.recycle(); preview.recycle(); loaded.recycle()
+    }
+}

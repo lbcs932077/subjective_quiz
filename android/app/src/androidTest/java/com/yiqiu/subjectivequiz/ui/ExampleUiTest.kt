@@ -1,0 +1,182 @@
+package com.yiqiu.subjectivequiz.ui
+
+import android.content.Context
+import android.os.SystemClock
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.yiqiu.subjectivequiz.MainActivity
+import com.yiqiu.subjectivequiz.model.*
+import com.yiqiu.subjectivequiz.state.QuizRepository
+import com.yiqiu.subjectivequiz.state.StorageNames
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class ExampleUiTest {
+    private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+    private val context get() = instrumentation.targetContext
+    private lateinit var repo: QuizRepository
+    private lateinit var subject: BasicSubject
+    private lateinit var chapter: SubjectChapter
+    private lateinit var section: SubjectSection
+    private lateinit var knowledge: KnowledgeEntry
+
+    @Before fun setup() {
+        check(context.packageName.endsWith(".qa"))
+        context.getSharedPreferences(StorageNames.PREFS, Context.MODE_PRIVATE).edit().clear().commit()
+        repo = QuizRepository(context)
+        subject = repo.createBasicSubject("数学")
+        chapter = repo.createSubjectChapter(subject.id, "1", "函数")
+        section = repo.createSection(chapter.id, "1.1", "定义域")
+        knowledge = repo.createKnowledge(section.libraryId, "定义域", "定义域正文", sectionId = section.id)
+    }
+
+    private fun nodes(): List<AccessibilityNodeInfo> {
+        if (android.os.Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.clearCache()
+        val result = mutableListOf<AccessibilityNodeInfo>()
+        fun walk(node: AccessibilityNodeInfo?) {
+            if (node != null) { node.refresh(); result += node; for (i in 0 until node.childCount) walk(node.getChild(i)) }
+        }
+        walk(instrumentation.uiAutomation.rootInActiveWindow)
+        return result
+    }
+    private fun visible(label: String) = nodes().any {
+        it.isVisibleToUser && (it.text?.toString() == label || it.contentDescription?.toString() == label)
+    }
+    private fun await(label: String) {
+        val end = SystemClock.uptimeMillis() + 12000
+        do { instrumentation.waitForIdleSync(); if (visible(label)) return; SystemClock.sleep(80) } while (SystemClock.uptimeMillis() < end)
+        error("Timed out: $label")
+    }
+    private fun click(label: String) {
+        await(label)
+        var target = nodes().first { it.isVisibleToUser && (it.text?.toString() == label || it.contentDescription?.toString() == label) }
+        while (!target.isClickable) target = target.parent ?: error("Cannot click $label")
+        assertTrue(target.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        instrumentation.waitForIdleSync(); SystemClock.sleep(250)
+    }
+
+    @Test fun bankManagerPinsTheExampleBankForItsSection() {
+        var opened: String? = null
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity -> activity.setContent { AppTheme { BankManager(repo, {}, {}, { opened = it }) } } }
+            click(subject.name); click(chapter.name); await(section.name)
+            click(section.name); await("例题")
+            click("例题")
+            assertEquals(repo.exampleBank(section.id)?.id, opened)
+        }
+    }
+
+    @Test fun knowledgeSectionOffersSetExampleForBoundQuestion() {
+        val ordinaryBank = repo.createBank("课后题", subject.id, chapter.id, section.id)
+        val ordinary = Question(number = "2", prompt = QuestionContent.Markdown("普通题面"), answer = QuestionContent.Markdown("普通答案"))
+        repo.saveQuestionWithNote(ordinaryBank.id, ordinary, QuestionNote(ordinary.id, listOf(knowledge.toBlock())), true)
+        var picked: QuestionRef? = null
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity -> activity.setContent { AppTheme {
+                Column(Modifier.fillMaxSize()) {
+                    KnowledgeQuestionSection(repo, knowledge, onOpen = {}, onImage = {}, onRecordExample = {},
+                        onSetExample = { picked = it })
+                }
+            } } }
+            await("关联题目 (1)"); await("设为例题")
+            click("设为例题")
+            assertEquals(ordinary.id, picked?.question?.id)
+        }
+    }
+
+    @Test fun questionViewOffersSetExampleCardAndCopiesTheQuestion() {
+        val ordinaryBank = repo.createBank("课后题", subject.id, chapter.id, section.id)
+        val ordinary = Question(number = "3", prompt = QuestionContent.Markdown("待设为例题的题面"), answer = QuestionContent.Markdown("待设为例题的答案"))
+        repo.saveQuestionWithNote(ordinaryBank.id, ordinary, QuestionNote(ordinary.id, listOf(knowledge.toBlock())), true)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity -> activity.setContent { AppTheme {
+                QuestionEditor(repo, ordinaryBank.id, ordinary, onBack = {}, onDone = {}, onImage = {})
+            } } }
+            await("第 3 题"); await("把本题设为例题"); click("设为例题")
+            val example = repo.exampleBank(section.id)?.questions?.firstOrNull { it.id != ordinary.id }
+            assertNotNull(example)
+            assertEquals(ordinary.prompt.markdownText(), example!!.prompt.markdownText())
+            assertEquals(listOf(knowledge.id), repo.noteFor(example.id).blocks.map { it.knowledgeId })
+        }
+    }
+
+    @Test fun recordingEditorOffersSetExampleCardAndCopiesTheQuestion() {
+        val ordinaryBank = repo.createBank("课后题", subject.id, chapter.id, section.id)
+        val draftId = java.util.UUID.randomUUID().toString()
+        val prompt = QuestionContent.Blocks(listOf(KnowledgeContentBlock(text = "记录中的题面")))
+        val answer = QuestionContent.Blocks(listOf(KnowledgeContentBlock(text = "记录中的答案")))
+        val block = NoteBlock(kind = NoteBlockKind.MARKDOWN, text = "记录中的知识点", title = "记录中的知识点",
+            destinationLibraryId = section.libraryId, destinationSectionId = section.id)
+        com.yiqiu.subjectivequiz.state.EditorDraftStore(context).write(
+            com.yiqiu.subjectivequiz.state.EditorDraft(ordinaryBank.id,
+                Question(id = draftId, number = "4", prompt = prompt, answer = answer),
+                QuestionNote(draftId, listOf(block)), dirty = true, origin = "BANK", newQuestion = true))
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity -> activity.setContent { AppTheme {
+                QuestionEditor(repo, ordinaryBank.id, existing = null, onBack = {}, onDone = {}, onImage = {})
+            } } }
+            await("记录刚做完的题"); await("把本题设为例题"); click("设为例题")
+            val example = repo.exampleBank(section.id)?.questions?.firstOrNull()
+            assertNotNull(example)
+            assertEquals("记录中的题面", example!!.prompt.markdownText())
+            val saved = repo.knowledge.firstOrNull { it.title == "记录中的知识点" }
+            assertNotNull(saved)
+            assertEquals(listOf(saved!!.id), repo.noteFor(example.id).blocks.map { it.knowledgeId })
+        }
+    }
+
+    @Test fun knowledgeDetailSetExampleDialogCopiesBoundQuestion() {
+        val ordinaryBank = repo.createBank("课后题", subject.id, chapter.id, section.id)
+        val ordinary = Question(number = "5", prompt = QuestionContent.Markdown("详情页题面"), answer = QuestionContent.Markdown("详情页答案"))
+        repo.saveQuestionWithNote(ordinaryBank.id, ordinary, QuestionNote(ordinary.id, listOf(knowledge.toBlock())), true)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity -> activity.setContent { AppTheme {
+                KnowledgeBrowser(repo, null, {}, initialDetailId = knowledge.id, allLibraries = true, detailOnly = true)
+            } } }
+            await("关联题目 (1)"); await("设为例题")
+            click("设为例题")
+            await("设为知识点例题？")
+            click("设为例题")
+            val example = repo.exampleBank(section.id)?.questions?.firstOrNull { it.id != ordinary.id }
+            assertNotNull(example)
+            assertEquals("详情页题面", example!!.prompt.markdownText())
+            assertEquals(listOf(knowledge.id), repo.noteFor(example.id).blocks.map { it.knowledgeId })
+        }
+    }
+
+    @Test fun knowledgeSectionShowsTheExampleFirstAndOffersRecording() {
+        val exampleBank = repo.exampleBank(section.id)!!
+        val question = Question(number = "1", prompt = QuestionContent.Markdown("例题题面"), answer = QuestionContent.Markdown("例题答案"))
+        repo.saveQuestionWithNote(exampleBank.id, question, QuestionNote(question.id, listOf(knowledge.toBlock())), true)
+        val ordinaryBank = repo.createBank("课后题", subject.id, chapter.id, section.id)
+        val ordinary = Question(number = "2", prompt = QuestionContent.Markdown("普通题面"), answer = QuestionContent.Markdown("普通答案"))
+        repo.saveQuestionWithNote(ordinaryBank.id, ordinary, QuestionNote(ordinary.id, listOf(knowledge.toBlock())), true)
+        var record by mutableStateOf(false)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity -> activity.setContent { AppTheme {
+                Column(Modifier.fillMaxSize()) {
+                    KnowledgeQuestionSection(repo, knowledge, onOpen = {}, onImage = {}, onRecordExample = { record = true })
+                }
+            } } }
+            await("关联题目 (2)"); await("例题"); await("第 1 题"); await("其他关联题目"); await("课后题 · 第 2 题")
+            val labels = nodes().filter { it.isVisibleToUser }.mapNotNull { it.text?.toString() }
+            val exampleAt = labels.indexOf("第 1 题")
+            val ordinaryAt = labels.indexOf("课后题 · 第 2 题")
+            assertTrue(exampleAt >= 0 && ordinaryAt >= 0 && exampleAt < ordinaryAt)
+            click("录入例题")
+            assertTrue(record)
+        }
+    }
+}

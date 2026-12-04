@@ -1,0 +1,2 @@
+Markwon is licensed under the Apache License, Version 2.0.
+https://github.com/noties/Markwon/blob/v4.6.2/LICENSE

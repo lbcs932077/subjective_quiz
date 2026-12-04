@@ -1,0 +1,17 @@
+settingsEvaluated { settings ->
+    def localRepo = System.getProperty('subjective.localRepo')
+    if (localRepo) {
+        def repositories = settings.dependencyResolutionManagement.repositories
+        repositories.exclusiveContent {
+            forRepository {
+                repositories.maven {
+                    name = 'SubjectiveQuizPreviewLocal'
+                    url = new File(localRepo).toURI()
+                }
+            }
+            filter {
+                includeModule('androidx.compose.compiler', 'compiler')
+            }
+        }
+    }
+}

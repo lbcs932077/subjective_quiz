@@ -1,0 +1,29 @@
+# Local runtime, private fixtures and installable artifacts
+.artifacts/
+.local-build/
+.android-user/
+.gradle-user/
+.env
+.env.*
+*.keystore
+*.jks
+keystore.properties
+
+# Android build / machine configuration
+**/.gradle/
+**/build/
+**/local.properties
+**/captures/
+
+# IDE and temporary files
+.idea/
+.vscode/
+*.iml
+*.log
+*.tmp
+*.apk
+*.aab
+__pycache__/
+*.py[cod]
+.DS_Store
+Thumbs.db
