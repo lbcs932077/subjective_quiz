@@ -28,8 +28,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import android.widget.Toast
+import com.yiqiu.subjectivequiz.BuildConfig
 import com.yiqiu.subjectivequiz.image.ImageProcessor
 import com.yiqiu.subjectivequiz.model.*
+import com.yiqiu.subjectivequiz.state.AppUpdateManager
 import com.yiqiu.subjectivequiz.state.QuizRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -45,6 +48,8 @@ internal fun SettingsScreen(repo: QuizRepository, onBack: () -> Unit, onData: ()
     var showTheme by rememberSaveable { mutableStateOf(false) }
     var showAi by rememberSaveable { mutableStateOf(false) }
     var showEyeComfort by rememberSaveable { mutableStateOf(false) }
+    var checkingUpdate by remember { mutableStateOf(false) }
+    var availableRelease by remember { mutableStateOf<ReleaseInfo?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -76,9 +81,41 @@ internal fun SettingsScreen(repo: QuizRepository, onBack: () -> Unit, onData: ()
             SettingsGroup("学习辅助") { SettingsRow("AI 知识点查找", if (repo.aiPreferences.enabled) "已启用 · ${repo.aiPreferences.model}" else "自定义 URL、Key 与模型", Icons.Default.AutoAwesome) { showAi = true } }
             SettingsGroup("切屏与后台") {SettingsRow("切屏与后台帮助","编辑现场保护、系统后台设置",Icons.Default.Settings){backgroundHelp=true}}
             SettingsGroup("数据管理") { SettingsRow("备份与恢复", "整库备份、恢复与缓存清理", Icons.Default.Storage, onData) }
-            SettingsGroup("关于") { SettingsRow("关于与开源许可", "版本信息与开源项目", Icons.Default.Info, onAbout) }
+            SettingsGroup("关于") {
+                SettingsSwitchRow(
+                    title = "自动检查更新",
+                    subtitle = if (repo.updatePreferences.autoCheckEnabled) "启动时自动检查 GitHub 新版本" else "已关闭自动检查，可随时手动检查",
+                    icon = Icons.Default.SystemUpdateAlt,
+                    checked = repo.updatePreferences.autoCheckEnabled,
+                    onCheckedChange = { enabled ->
+                        runCatching { repo.updateAppUpdatePreferences(repo.updatePreferences.copy(autoCheckEnabled = enabled)) }
+                            .onFailure { Toast.makeText(context, it.message ?: "设置保存失败", Toast.LENGTH_SHORT).show() }
+                    }
+                )
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                SettingsRow(
+                    title = "检查新版本",
+                    subtitle = if (checkingUpdate) "正在从 GitHub 获取最新版本…" else "当前版本 v${BuildConfig.VERSION_NAME} · 点击立即检查",
+                    icon = Icons.Default.NewReleases
+                ) {
+                    if (!checkingUpdate) {
+                        checkingUpdate = true
+                        scope.launch {
+                            when (val result = AppUpdateManager.checkLatestRelease(BuildConfig.VERSION_NAME)) {
+                                is UpdateCheckResult.UpdateAvailable -> availableRelease = result.release
+                                is UpdateCheckResult.UpToDate -> Toast.makeText(context, "当前已是最新版本 v${result.currentVersion}", Toast.LENGTH_SHORT).show()
+                                is UpdateCheckResult.Failed -> Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
+                            }
+                            checkingUpdate = false
+                        }
+                    }
+                }
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                SettingsRow("关于与开源许可", "版本信息与开源项目", Icons.Default.Info, onAbout)
+            }
         }
     }
+    availableRelease?.let { release -> AppUpdateDialog(release = release, onDismiss = { availableRelease = null }) }
     if(backgroundHelp)BackgroundHelp {backgroundHelp=false}
     if (showBackgrounds) BackgroundChooser(repo.profileBackground, busy, error,
         onSelect = { runCatching { repo.updateProfileBackground(it) }.onSuccess { error = "" }.onFailure { error = "背景保存失败：${it.message}" } },
@@ -165,6 +202,36 @@ private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> 
 }
 
 @Composable
+private fun SettingsSwitchRow(
+    title: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val accents = LocalAppAccents.current
+    val haptics = LocalAppHaptics.current
+    ListItem(
+        headlineContent = { Text(title, style = MaterialTheme.typography.titleSmall) },
+        supportingContent = { Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+        leadingContent = {
+            Box(Modifier.size(40.dp).background(Brush.linearGradient(listOf(
+                MaterialTheme.colorScheme.primary.copy(alpha = .16f), accents.mint.copy(alpha = .10f))),
+                RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) {
+                Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+            }
+        },
+        trailingContent = {
+            Switch(checked = checked, onCheckedChange = null)
+        },
+        modifier = Modifier
+            .toggleable(value = checked, role = Role.Switch, onValueChange = { haptics.tick(); onCheckedChange(it) })
+            .heightIn(min = 76.dp),
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+    )
+}
+
+@Composable
 private fun SettingsRow(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
     val accents = LocalAppAccents.current
     ListItem(headlineContent = { Text(title, style = MaterialTheme.typography.titleSmall) }, supportingContent = { Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }, leadingContent = {
@@ -231,22 +298,55 @@ internal fun ThemeColorChooser(repo: QuizRepository, onDismiss: () -> Unit) {
                         }
                     }
                 }
-                Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.medium) {
-                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(Icons.Default.CheckCircle, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                        Text("主题预览", color = MaterialTheme.colorScheme.onPrimaryContainer)
+                val scheme = MaterialTheme.colorScheme
+                val previewAccents = LocalAppAccents.current
+                Surface(
+                    color = scheme.surfaceContainerLow,
+                    shape = RoundedCornerShape(18.dp),
+                    border = androidx.compose.foundation.BorderStroke(.8.dp, scheme.outlineVariant.copy(alpha = .5f))
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .background(Brush.horizontalGradient(listOf(
+                                scheme.primaryContainer.copy(alpha = .68f),
+                                scheme.tertiaryContainer.copy(alpha = .42f),
+                                Color.Transparent
+                            )))
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            Modifier.size(36.dp).background(Brush.linearGradient(listOf(scheme.primary, previewAccents.mint)), RoundedCornerShape(12.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.CheckCircle, null, Modifier.size(20.dp), tint = scheme.onPrimary)
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("主题色彩预览", style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
+                            Text("背景光晕、卡片层次与按钮配色将同步生效", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                        }
+                        Surface(shape = CircleShape, color = scheme.primary) {
+                            Box(Modifier.size(12.dp))
+                        }
+                        Surface(shape = CircleShape, color = previewAccents.mint) {
+                            Box(Modifier.size(12.dp))
+                        }
+                        Surface(shape = CircleShape, color = previewAccents.rose) {
+                            Box(Modifier.size(12.dp))
+                        }
                     }
                 }
                 if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
             }
-            HorizontalDivider()
-            AppTextButton(onClick = { changeHex(ThemePreferences().seedHex) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("恢复默认主题色") }
-            Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                AppOutlinedButton(colors = appOutlinedButtonColors(), onClick = onDismiss, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("取消") }
-                AppButton(enabled = parsed != null, onClick = {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
+            Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                AppTextButton(onClick = { changeHex(ThemePreferences().seedHex) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("默认") }
+                AppOutlinedButton(colors = appOutlinedButtonColors(), onClick = onDismiss, shape = AppButtonStyle.pillShape, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("取消") }
+                AppButton(enabled = parsed != null, shape = AppButtonStyle.pillShape, onClick = {
                     parsed?.let { seed -> runCatching { repo.updateThemePreferences(ThemePreferences(seed)) }
                         .onSuccess { onDismiss() }.onFailure { error = "主题保存失败：${it.message}" } }
-                }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("应用") }
+                }, modifier = Modifier.weight(1.15f).heightIn(min = 48.dp)) { Text("应用") }
             }
         }
     }

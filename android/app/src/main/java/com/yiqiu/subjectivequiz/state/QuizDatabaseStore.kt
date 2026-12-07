@@ -16,7 +16,7 @@ import java.util.concurrent.Executors
 internal class QuizDatabaseStore(
     context: Context,
     private val legacyPrefs: SharedPreferences = context.getSharedPreferences(StorageNames.PREFS, Context.MODE_PRIVATE),
-    dbName: String = StorageNames.DATABASE
+    private val dbName: String = StorageNames.DATABASE
 ) {
     private val helper = DbHelper(context.applicationContext ?: context, dbName)
     private val ioExecutor = Executors.newSingleThreadExecutor { runnable ->
@@ -28,6 +28,7 @@ internal class QuizDatabaseStore(
     init {
         migrateLegacyPrefsIfNeeded()
         loadCacheFromDb()
+        if (dbName == StorageNames.DATABASE) activeStore = this
     }
 
     fun getString(key: String, default: String? = null): String? = synchronized(cacheLock) {
@@ -169,6 +170,7 @@ internal class QuizDatabaseStore(
     }
 
     fun close() {
+        if (activeStore === this) activeStore = null
         drainPendingAsync()
         ioExecutor.shutdown()
         helper.close()
@@ -257,7 +259,7 @@ internal class QuizDatabaseStore(
         val legacyAll = legacyPrefs.all
         val toMigrate = legacyAll.filterKeys { it in DOMAIN_KEYS }
         if (toMigrate.isEmpty()) {
-            if (!hasSentinel) legacyPrefs.edit().putBoolean(KEY_SQLITE_ACTIVE, true).apply()
+            if (!hasSentinel) legacyPrefs.edit().putBoolean(KEY_SQLITE_ACTIVE, true).commit()
             return
         }
         val batch = Batch()
@@ -272,7 +274,7 @@ internal class QuizDatabaseStore(
         if (writeBatchToDb(clearFirst = false, batch = batch)) {
             val edit = legacyPrefs.edit().putBoolean(KEY_SQLITE_ACTIVE, true)
             toMigrate.keys.forEach { edit.remove(it) }
-            edit.apply()
+            edit.commit()
         }
     }
 
@@ -347,6 +349,62 @@ internal class QuizDatabaseStore(
         const val TYPE_QUESTION = "question"
         const val TYPE_KNOWLEDGE = "knowledge"
 
+        @Volatile
+        private var activeStore: QuizDatabaseStore? = null
+
+        /**
+         * Reads a domain String key from the active SQLite cache (or SQLite file when no repository
+         * instance is alive yet), falling back to legacy SharedPreferences before migration.
+         */
+        fun readDomainString(context: Context, key: String, default: String? = null): String? {
+            val legacyPrefs = context.getSharedPreferences(StorageNames.PREFS, Context.MODE_PRIVATE)
+            if (legacyPrefs.getBoolean(KEY_SQLITE_ACTIVE, false)) {
+                activeStore?.let { return it.getString(key, default) }
+                val dbFile = context.getDatabasePath(StorageNames.DATABASE)
+                if (dbFile.isFile) {
+                    val fromDb = runCatching {
+                        SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+                            db.rawQuery("SELECT v FROM $TABLE_KV WHERE k = ? AND t = 'S'", arrayOf(key)).use { c ->
+                                if (c.moveToFirst()) c.getString(0) else null
+                            }
+                        }
+                    }.getOrNull()
+                    if (fromDb != null) return fromDb
+                }
+            }
+            return legacyPrefs.getString(key, default)
+        }
+
+        /**
+         * Returns a merged map of SQLite domain keys and legacy SharedPreferences draft keys.
+         */
+        fun readAllValues(context: Context): Map<String, Any> {
+            val legacyPrefs = context.getSharedPreferences(StorageNames.PREFS, Context.MODE_PRIVATE)
+            if (legacyPrefs.getBoolean(KEY_SQLITE_ACTIVE, false)) {
+                activeStore?.let { return it.allValues() }
+                val merged = linkedMapOf<String, Any>()
+                legacyPrefs.all.forEach { (k, v) -> if (v != null && k !in DOMAIN_KEYS && k != KEY_SQLITE_ACTIVE) merged[k] = v }
+                val dbFile = context.getDatabasePath(StorageNames.DATABASE)
+                if (dbFile.isFile) {
+                    runCatching {
+                        SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+                            db.rawQuery("SELECT k, t, v FROM $TABLE_KV", null).use { c ->
+                                while (c.moveToNext()) {
+                                    val k = c.getString(0); val t = c.getString(1); val raw = c.getString(2)
+                                    val parsed: Any? = when (t) {
+                                        "S" -> raw; "I" -> raw.toIntOrNull(); "L" -> raw.toLongOrNull(); "B" -> raw == "1"; else -> null
+                                    }
+                                    if (parsed != null) merged[k] = parsed
+                                }
+                            }
+                        }
+                    }
+                }
+                return merged
+            }
+            return legacyPrefs.all.mapNotNull { (k, v) -> if (v != null) k to v else null }.toMap()
+        }
+
         /** Keys owned by SQLite rather than SharedPreferences (drafts remain in SharedPreferences). */
         val DOMAIN_KEYS = setOf(
             "schema_version",
@@ -374,7 +432,8 @@ internal class QuizDatabaseStore(
             "profile_background",
             "theme_seed_color",
             "eye_comfort",
-            "ai_preferences"
+            "ai_preferences",
+            "update_preferences"
         )
     }
 }

@@ -2,8 +2,10 @@
 package com.yiqiu.subjectivequiz.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -70,13 +72,14 @@ internal fun AppBarIconAction(
 ) {
     val scheme = MaterialTheme.colorScheme
     val effects = LocalEffects.current
+    val haptics = LocalAppHaptics.current
     val interaction = remember { MutableInteractionSource() }
     val animSpec = if (effects.duration(AppMotion.state) == 0) snap<Color>() else tween(AppMotion.state)
     val bgTint by animateColorAsState(
         when {
             destructive -> scheme.errorContainer.copy(alpha = .72f)
             active && activeTint != null -> activeTint.copy(alpha = .18f)
-            active -> scheme.primaryContainer.copy(alpha = .86f)
+            active -> scheme.primaryContainer.copy(alpha = .88f)
             else -> scheme.surface.copy(alpha = .88f)
         }, animSpec, label = "顶栏图标底色"
     )
@@ -89,11 +92,16 @@ internal fun AppBarIconAction(
             else -> scheme.onSurface
         }, animSpec, label = "顶栏图标前景色"
     )
-    IconButton(onClick = onClick, enabled = enabled,
+    val activeScale by animateFloatAsState(
+        targetValue = if (active) 1.08f else 1f,
+        animationSpec = if (effects.duration(AppMotion.state) == 0) snap() else AppMotion.bounceSpring,
+        label = "顶栏图标弹跳"
+    )
+    IconButton(onClick = { if (destructive) haptics.reject() else haptics.tick(); onClick() }, enabled = enabled,
         interactionSource = interaction,
-        modifier = modifier.size(48.dp).buttonMotion(interaction, enabled).liquidGlass(RoundedCornerShape(16.dp), bgTint, 1.dp),
+        modifier = modifier.size(48.dp).padding(2.dp).buttonMotion(interaction, enabled, minHeight = 44.dp).liquidGlass(RoundedCornerShape(15.dp), bgTint, 1.5.dp),
         colors = IconButtonDefaults.iconButtonColors(contentColor = fgTint)) {
-        Icon(icon, label, Modifier.size(21.dp))
+        Icon(icon, label, Modifier.size(21.dp).graphicsLayer { scaleX = activeScale; scaleY = activeScale })
     }
 }
 
@@ -107,7 +115,7 @@ internal fun AppBarTextAction(
     icon: ImageVector? = null,
     accent: Color? = null
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = AppButtonStyle.pillShape
     val content: @Composable RowScope.() -> Unit = {
         if (icon != null) { Icon(icon, null, Modifier.size(17.dp)); Spacer(Modifier.width(5.dp)) }
         Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
@@ -117,10 +125,10 @@ internal fun AppBarTextAction(
             containerColor = accent,
             contentColor = if (accent.luminance() > .52f) Color(0xFF1F160A) else Color.White
         ) else ButtonDefaults.buttonColors(),
-        modifier = Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp), content = content)
+        modifier = Modifier.heightIn(min = 44.dp), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp), content = content)
     else AppOutlinedButton(onClick, enabled = enabled, shape = shape,
-        modifier = Modifier.heightIn(min = 48.dp),
+        modifier = Modifier.heightIn(min = 44.dp),
         colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = .94f),
             contentColor = accent ?: if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface),
-        contentPadding = PaddingValues(horizontal = 13.dp, vertical = 10.dp), content = content)
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp), content = content)
 }

@@ -76,6 +76,20 @@ fun QuizApp(repository: QuizRepository) {
         else -> Screen.BANK
     }) }
     var fullImage by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingUpdate by remember { mutableStateOf<ReleaseInfo?>(null) }
+    var autoUpdateChecked by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(repository.updatePreferences.autoCheckEnabled) {
+        if (!autoUpdateChecked && repository.updatePreferences.autoCheckEnabled) {
+            autoUpdateChecked = true
+            delay(1200L)
+            val result = com.yiqiu.subjectivequiz.state.AppUpdateManager.checkLatestRelease(
+                com.yiqiu.subjectivequiz.BuildConfig.VERSION_NAME
+            )
+            if (result is UpdateCheckResult.UpdateAvailable) {
+                pendingUpdate = result.release
+            }
+        }
+    }
     var noteRef by rememberSaveable(stateSaver = QuestionRefSaver) { mutableStateOf(recoveredNote?.let { active -> repository.banks.first { it.id == active.first }.let { bank -> QuestionRef(bank.id, bank.name, bank.questions.first { it.id == active.second }) } }) }
     var noteReturn by rememberSaveable { mutableStateOf(recoveredNote?.third?.let { runCatching { Screen.valueOf(it) }.getOrNull() } ?: Screen.HOME) }
     fun openNote(ref: QuestionRef) { noteDraftStore.markActive(ref.bankId, ref.question.id, screen.name); noteRef = ref; noteReturn = screen; screen = Screen.NOTE }
@@ -159,6 +173,9 @@ fun QuizApp(repository: QuizRepository) {
         }
     }
     if (fullImage != null) FullImageDialog(fullImage!!) { fullImage = null }
+    pendingUpdate?.let { release ->
+        AppUpdateDialog(release = release, onDismiss = { pendingUpdate = null })
+    }
     val pageState = rememberSaveableStateHolder()
     val markdownRenderer = rememberMarkdownRenderer()
     CompositionLocalProvider(LocalMarkdownRenderer provides markdownRenderer,LocalRecordingExit provides registerRecordingExit,LocalCancelRecordingExit provides {pendingTab=null}) {

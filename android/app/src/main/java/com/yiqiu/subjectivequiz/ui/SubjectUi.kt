@@ -37,7 +37,9 @@ internal fun SubjectKindToggle(composite: Boolean, onChange: (Boolean) -> Unit) 
         shape = AppButtonStyle.pillShape,
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
     ) {
-        Text(if (composite) "综合科目" else "基础科目", style = MaterialTheme.typography.labelLarge)
+        androidx.compose.animation.AnimatedContent(targetState = composite, label = "科目类型切换") { isComposite ->
+            Text(if (isComposite) "综合科目" else "基础科目", style = MaterialTheme.typography.labelLarge)
+        }
         Spacer(Modifier.width(5.dp))
         Icon(Icons.Default.SwapHoriz, "切换科目类型", Modifier.size(17.dp))
     }

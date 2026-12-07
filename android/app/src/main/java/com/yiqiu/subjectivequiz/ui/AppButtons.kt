@@ -24,9 +24,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 internal object AppButtonStyle {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(16.dp)
     val pillShape = RoundedCornerShape(50)
-    val compactShape = RoundedCornerShape(14.dp)
+    val compactShape = RoundedCornerShape(13.dp)
     val padding = PaddingValues(horizontal = 18.dp, vertical = 12.dp)
     val compactPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)
     val textPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
@@ -39,14 +39,14 @@ internal fun Modifier.buttonMotion(source: MutableInteractionSource, enabled: Bo
     val effects = LocalEffects.current
     val animEnabled = enabled && effects.duration(AppMotion.press) > 0
     val scale = animateFloatAsState(
-        if (pressed && animEnabled) .956f else 1f,
+        if (pressed && animEnabled) .960f else 1f,
         if (!animEnabled) snap()
         else if (pressed) tween(AppMotion.press, easing = AppMotion.arrival)
         else AppMotion.snappySpring,
         label = "按钮按压"
     )
     val pressAlpha = animateFloatAsState(
-        if (pressed && animEnabled) .92f else 1f,
+        if (pressed && animEnabled) .91f else 1f,
         if (!animEnabled) snap() else tween(AppMotion.press),
         label = "按钮按压透明度"
     )
@@ -95,13 +95,15 @@ internal fun AppTonalButton(
         disabledContainerColor = scheme.surfaceVariant.copy(alpha = .45f),
         disabledContentColor = scheme.onSurfaceVariant.copy(alpha = .45f)
     ) else ButtonDefaults.filledTonalButtonColors(
-        containerColor = scheme.secondaryContainer.copy(alpha = .82f),
+        containerColor = scheme.secondaryContainer.copy(alpha = .86f),
         contentColor = scheme.onSecondaryContainer,
         disabledContainerColor = scheme.surfaceVariant.copy(alpha = .45f),
         disabledContentColor = scheme.onSurfaceVariant.copy(alpha = .45f)
     )
+    val borderTint = if (accent != null) accent.copy(alpha = if (enabled) .20f else .08f)
+    else scheme.primary.copy(alpha = if (enabled) .12f else .05f)
     FilledTonalButton({ haptics.tick(); onClick() }, modifier.buttonMotion(interactionSource, enabled), enabled, shape,
-        colors, ButtonDefaults.filledTonalButtonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp), null, contentPadding, interactionSource, content)
+        colors, ButtonDefaults.filledTonalButtonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp), BorderStroke(.75.dp, borderTint), contentPadding, interactionSource, content)
 }
 
 @Composable
@@ -112,7 +114,7 @@ internal fun AppOutlinedButton(
     shape: Shape = AppButtonStyle.shape,
     colors: ButtonColors = appOutlinedButtonColors(),
     elevation: ButtonElevation? = null,
-    border: BorderStroke? = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (enabled) .75f else .35f)),
+    border: BorderStroke? = BorderStroke(1.dp, androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.outlineVariant, MaterialTheme.colorScheme.primary, .18f).copy(alpha = if (enabled) .78f else .35f)),
     contentPadding: PaddingValues = AppButtonStyle.padding,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     content: @Composable RowScope.() -> Unit
@@ -230,10 +232,21 @@ internal fun AppIconButton(
         animationSpec = if (effects.duration(AppMotion.state) == 0) snap() else AppMotion.bounceSpring,
         label = "图标激活弹性"
     )
+    val activeBg by animateColorAsState(
+        targetValue = when {
+            !enabled -> Color.Transparent
+            active && destructive -> scheme.error.copy(alpha = .12f)
+            active -> (activeTint ?: scheme.primary).copy(alpha = .14f)
+            else -> Color.Transparent
+        },
+        animationSpec = if (effects.duration(AppMotion.state) == 0) snap() else tween(AppMotion.state),
+        label = "图标激活底色"
+    )
     IconButton(
         onClick = { if (destructive) haptics.reject() else haptics.tick(); onClick() },
         enabled = enabled,
         interactionSource = interaction,
+        colors = IconButtonDefaults.iconButtonColors(containerColor = activeBg),
         modifier = modifier.buttonMotion(interaction, enabled)
     ) {
         Icon(icon, contentDescription, Modifier.size(iconSize).graphicsLayer { scaleX = activeScale; scaleY = activeScale }, tint = animatedTint)

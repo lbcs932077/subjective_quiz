@@ -164,13 +164,18 @@ import org.json.JSONObject
         AppBarTextAction("保存",{runCatching{saveAll()}.onFailure {error=it.message.orEmpty();if(note.blocks.any {it.syncConflict})conflict=true}},primary=true,enabled=note.blocks.isNotEmpty() && !pages.isScrollInProgress)
     })},bottomBar={
         Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal=16.dp,vertical=8.dp)
-            .liquidGlass(androidx.compose.foundation.shape.RoundedCornerShape(24.dp),MaterialTheme.colorScheme.surface.copy(alpha=.94f),4.dp)) {
+            .liquidGlass(AppButtonStyle.pillShape,MaterialTheme.colorScheme.surface.copy(alpha=.94f),4.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=6.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
-                AppTextButton(enabled=pages.currentPage>0,onClick={go(pages.currentPage-1)}){Icon(Icons.Default.ChevronLeft,null,Modifier.size(18.dp));Text("上一条")}
-                Surface(shape=AppButtonStyle.pillShape,color=MaterialTheme.colorScheme.primaryContainer.copy(alpha=.60f)) {
-                    Text(if(selected==appendId || note.blocks.isEmpty())"新增页" else "${pages.currentPage+1} / ${note.blocks.size}",Modifier.padding(horizontal=12.dp,vertical=5.dp),style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.onPrimaryContainer)
+                AppTextButton(enabled=pages.currentPage>0,shape=AppButtonStyle.pillShape,onClick={go(pages.currentPage-1)}){Icon(Icons.Default.ChevronLeft,null,Modifier.size(18.dp));Text("上一条")}
+                Surface(shape=AppButtonStyle.pillShape,color=MaterialTheme.colorScheme.primaryContainer.copy(alpha=.66f)) {
+                    androidx.compose.animation.AnimatedContent(
+                        targetState = if(selected==appendId || note.blocks.isEmpty()) "新增页" else "${pages.currentPage+1} / ${note.blocks.size}",
+                        label = "知识页码"
+                    ) { label ->
+                        Text(label,Modifier.padding(horizontal=14.dp,vertical=6.dp),style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
                 }
-                AppTextButton(enabled=selected!=appendId && note.blocks.isNotEmpty(),onClick={go(pages.currentPage+1)}){Text("下一页");Icon(Icons.Default.ChevronRight,null,Modifier.size(18.dp))}
+                AppTextButton(enabled=selected!=appendId && note.blocks.isNotEmpty(),shape=AppButtonStyle.pillShape,onClick={go(pages.currentPage+1)}){Text("下一页");Icon(Icons.Default.ChevronRight,null,Modifier.size(18.dp))}
             }
         }
     }) {pad->
@@ -188,8 +193,8 @@ import org.json.JSONObject
                                 Icon(KnowledgeIcon,null,Modifier.padding(14.dp).size(28.dp),tint=MaterialTheme.colorScheme.onPrimaryContainer)
                             }
                             Text("添加本题知识",style=MaterialTheme.typography.headlineSmall)
-                            AppButton(onClick=::add,modifier=Modifier.fillMaxWidth()){Icon(Icons.Default.Add,null,Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text("创建新知识点")}
-                            AppTonalButton(onClick={choosing=true},modifier=Modifier.fillMaxWidth()){Icon(Icons.Default.LibraryBooks,null,Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text("从知识库引用")}
+                            AppButton(onClick=::add,shape=AppButtonStyle.pillShape,modifier=Modifier.fillMaxWidth()){Icon(Icons.Default.Add,null,Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text("创建新知识点")}
+                            AppTonalButton(onClick={choosing=true},shape=AppButtonStyle.pillShape,modifier=Modifier.fillMaxWidth()){Icon(Icons.Default.LibraryBooks,null,Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text("从知识库引用")}
                         }
                     }
                 };return@HorizontalPager}

@@ -385,14 +385,14 @@ internal fun QuestionEditor(repo: QuizRepository, bankId: String?, existing: Que
                 if(exampleMode) "例题会排在绑定知识点的题目首位；可继续关联其他知识点" else "题面、答案和知识会在保存时一起提交")
             OutlinedTextField(number, { number = it; dirty = true }, label = { Text(if(exampleMode) "例题号" else "题号") }, singleLine = true, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AppTonalButton(onClick = { choosingKnowledge = true }, shape = AppButtonStyle.compactShape, contentPadding = AppButtonStyle.compactPadding) {
-                    Icon(KnowledgeIcon, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("知识库")
+                AppTonalButton(onClick = { choosingKnowledge = true }, shape = AppButtonStyle.pillShape, contentPadding = AppButtonStyle.compactPadding) {
+                    Icon(KnowledgeIcon, null, Modifier.size(17.dp)); Spacer(Modifier.width(6.dp)); Text("知识库")
                 }
-                AppTonalButton(onClick = { matchingKnowledge = true }, shape = AppButtonStyle.compactShape, contentPadding = AppButtonStyle.compactPadding) {
-                    Icon(Icons.Default.AutoAwesome, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("AI 匹配知识点")
+                AppTonalButton(onClick = { matchingKnowledge = true }, shape = AppButtonStyle.pillShape, contentPadding = AppButtonStyle.compactPadding) {
+                    Icon(Icons.Default.AutoAwesome, null, Modifier.size(17.dp)); Spacer(Modifier.width(6.dp)); Text("AI 匹配知识点")
                 }
-                AppOutlinedButton(colors = appOutlinedButtonColors(), onClick = { showingNote = true }, shape = AppButtonStyle.compactShape, contentPadding = AppButtonStyle.compactPadding) {
-                    Icon(Icons.Default.EditNote, null, Modifier.size(18.dp))
+                AppOutlinedButton(colors = appOutlinedButtonColors(), onClick = { showingNote = true }, shape = AppButtonStyle.pillShape, contentPadding = AppButtonStyle.compactPadding) {
+                    Icon(Icons.Default.EditNote, null, Modifier.size(17.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(if (draftNote.isBlank()) "添加本题知识" else "查看／编辑本题知识")
                 }
@@ -425,8 +425,27 @@ internal fun QuestionEditor(repo: QuizRepository, bankId: String?, existing: Que
             QuestionKnowledgeTags(repo,draftId,noteOverride=draftNote)
             QuestionBlockEditor("参考答案",answerBlocks,{answerBlocks=it;dirty=true},"$draftId:answer",onImage,{b,action,index->launchImages(Side.ANSWER,b,action,index)})
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            if (!studyOrigin) AppButton(onClick = { save(true) }, modifier = Modifier.fillMaxWidth()) { Text(if(exampleMode) "保存并录入下一例题" else "保存并录入下一题") }
-            AppOutlinedButton(colors = appOutlinedButtonColors(), onClick = { save(false) }, modifier = Modifier.fillMaxWidth()) { Text(if (studyOrigin) "保存并返回练习" else if(exampleMode) "保存例题并返回" else "保存并返回题库") }
+            if (!studyOrigin) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AppOutlinedButton(
+                        colors = appOutlinedButtonColors(),
+                        onClick = { save(false) },
+                        shape = AppButtonStyle.pillShape,
+                        modifier = Modifier.weight(1f)
+                    ) { Text(if (exampleMode) "保存并返回" else "保存并返回题库", maxLines = 1) }
+                    AppButton(
+                        onClick = { save(true) },
+                        shape = AppButtonStyle.pillShape,
+                        modifier = Modifier.weight(1.15f)
+                    ) { Text(if (exampleMode) "保存并录下一例题" else "保存并录入下一题", maxLines = 1) }
+                }
+            } else {
+                AppButton(
+                    onClick = { save(false) },
+                    shape = AppButtonStyle.pillShape,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("保存并返回练习") }
+            }
             Spacer(Modifier.height(24.dp))
         }
         }

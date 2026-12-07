@@ -1,9 +1,8 @@
 package com.yiqiu.subjectivequiz.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Schedule
@@ -21,8 +20,9 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun StudyProgressHeader(label: String, progress: Float, remainingSeconds: Long? = null) {
+    val animOn = LocalEffects.current.duration(1) > 0
     val animatedProgress by animateFloatAsState(progress.coerceIn(0f, 1f),
-        tween(LocalEffects.current.duration(380), easing = FastOutSlowInEasing), label = "学习进度")
+        if (animOn) AppMotion.gentleSpring else snap(), label = "学习进度")
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {

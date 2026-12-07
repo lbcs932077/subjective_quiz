@@ -62,12 +62,35 @@ jobs:
           cp android/app/build/outputs/apk/release/app-release.apk "release-assets/subjective-quiz-${GITHUB_REF_NAME}-arm64.apk"
           ls -lh release-assets/
 
+      - name: Extract release notes from CHANGELOG.md
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          python3 - <<'PY'
+          import os, re
+          tag = os.environ.get("GITHUB_REF_NAME", "")
+          ver = tag.lstrip("vV")
+          with open("CHANGELOG.md", "r", encoding="utf-8") as f:
+              text = f.read()
+          m = re.search(rf"(?m)^#\s+{re.escape(ver)}\b[^\n]*\n(.*?)(?=^#\s+\d|\Z)", text, re.S)
+          if m and m.group(1).strip():
+              with open("release-notes.md", "w", encoding="utf-8") as out:
+                  out.write(m.group(1).strip() + "\n")
+              print(f"Extracted changelog for {ver}")
+          PY
+
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "$GITHUB_REF_NAME" release-assets/*.apk \
-            --title "$GITHUB_REF_NAME" \
-            --generate-notes \
-            --latest || gh release upload "$GITHUB_REF_NAME" release-assets/*.apk --clobber
+          if [ -f release-notes.md ]; then
+            gh release create "$GITHUB_REF_NAME" release-assets/*.apk \
+              --title "$GITHUB_REF_NAME" \
+              --notes-file release-notes.md \
+              --latest || gh release upload "$GITHUB_REF_NAME" release-assets/*.apk --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" release-assets/*.apk \
+              --title "$GITHUB_REF_NAME" \
+              --generate-notes \
+              --latest || gh release upload "$GITHUB_REF_NAME" release-assets/*.apk --clobber
+          fi

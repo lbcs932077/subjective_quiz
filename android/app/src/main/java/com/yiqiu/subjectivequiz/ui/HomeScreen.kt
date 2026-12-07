@@ -55,7 +55,7 @@ internal fun HomeScreen(repo: QuizRepository, onRecord: () -> Unit, onPractice: 
             val practiceActive = repo.practiceSession?.completed == false
             val reviewActive = repo.knowledgeReview?.completed == false
             HomeActionPair(
-                { m, compact -> HomeAction(if (practiceActive) "继续练习" else "开始练习", "题目练习与巩固", Icons.Default.PlayArrow, m, onPractice, compact, accents.amber, activeBadge = if (practiceActive) "进行中" else null) },
+                { m, compact -> HomeAction(if (practiceActive) "继续练习" else "开始练习", "题目练习与巩固", Icons.Default.PlayArrow, m, onPractice, compact, MaterialTheme.colorScheme.primary, activeBadge = if (practiceActive) "进行中" else null) },
                 { m, compact -> HomeAction(if (reviewActive) "继续知识复习" else "知识复习", "左右滑动，逐条回顾", KnowledgeIcon, m, onKnowledgeReview, compact, accents.mint, activeBadge = if (reviewActive) "进行中" else null) }
             )
         }

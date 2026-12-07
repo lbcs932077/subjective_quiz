@@ -37,7 +37,7 @@ internal object ImageSources {
         synchronized(images){images[path]?.let{return it}}
         var found:QuestionImage?=null
         fun visit(value:Any?) {when(value){is JSONObject->{if(value.optString("localPath")==path) found=QuestionJsonCodec.parseImages(JSONArray().put(value)).firstOrNull();value.keys().forEach {visit(value.opt(it))}};is JSONArray->for(i in 0 until value.length())visit(value.opt(i))}}
-        context.getSharedPreferences(StorageNames.PREFS,0).all.values.filterIsInstance<String>().forEach {raw->runCatching {if(raw.startsWith("{"))visit(JSONObject(raw)) else if(raw.startsWith("["))visit(JSONArray(raw))}}
+        QuizDatabaseStore.readAllValues(context).values.filterIsInstance<String>().forEach {raw->runCatching {if(raw.startsWith("{"))visit(JSONObject(raw)) else if(raw.startsWith("["))visit(JSONArray(raw))}}
         return found ?: QuestionImage(localPath=path)
     }
 }

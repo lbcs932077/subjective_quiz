@@ -317,13 +317,13 @@ internal fun KnowledgeDirectory(repo: QuizRepository, initialLibraryId: String? 
             if (currentLibrary != null && onAdd == null && !searching && query.isBlank() && !aiMode) item {
                 val count = if (currentChapter == null) repo.subjectChapters.count { it.libraryId == currentLibrary } else if (currentSection == null) repo.knowledgeSections.count { it.chapterId == currentChapter } else browseCorpus.count { it.sectionId == currentSection }
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    AppButton(onClick = { reviewing = true }, shape = AppButtonStyle.shape, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp), modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    AppButton(onClick = { reviewing = true }, shape = AppButtonStyle.pillShape, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp), modifier = Modifier.weight(1f).fillMaxHeight()) {
                         Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("知识复习", maxLines = 1)
                     }
-                    if (allowRecording && currentSection != null) AppTonalButton(onClick = { recordChapter = currentSection; recordParent = currentChapter; record = true }, shape = AppButtonStyle.shape, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp), modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    if (allowRecording && currentSection != null) AppTonalButton(onClick = { recordChapter = currentSection; recordParent = currentChapter; record = true }, shape = AppButtonStyle.pillShape, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp), modifier = Modifier.weight(1f).fillMaxHeight()) {
                         Icon(Icons.Default.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("录入知识点", maxLines = 1)
                     }
-                    AppOutlinedButton(enabled = count > 1, onClick = { sorting = true }, shape = AppButtonStyle.shape, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp), modifier = Modifier.fillMaxHeight()) {
+                    AppOutlinedButton(enabled = count > 1, onClick = { sorting = true }, shape = AppButtonStyle.pillShape, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp), modifier = Modifier.fillMaxHeight()) {
                         Icon(Icons.Default.SwapVert, "调整顺序", Modifier.size(18.dp))
                         if (currentSection == null) { Spacer(Modifier.width(4.dp)); Text("调整顺序", maxLines = 1) }
                     }

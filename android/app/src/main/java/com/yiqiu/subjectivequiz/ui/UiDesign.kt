@@ -100,6 +100,11 @@ fun EditorTopBar(title: String, onBack: () -> Unit, onSync: (() -> Unit)?, onSav
                     }
                 }
             }
+            val savedNow = feedback == EditorSaveResult.SAVED || feedback == EditorSaveResult.DRAFT_SAVED
+            val saveContainer by animateColorAsState(
+                if (savedNow) LocalAppAccents.current.success else MaterialTheme.colorScheme.primary,
+                tween(LocalEffects.current.duration(AppMotion.state)), label = "保存按钮底色"
+            )
             AppButton(
                 onClick = {
                     feedback = runCatching(onSave).getOrElse {
@@ -108,7 +113,8 @@ fun EditorTopBar(title: String, onBack: () -> Unit, onSync: (() -> Unit)?, onSav
                     }
                     saveAttempt++
                 },
-                modifier = Modifier.heightIn(min = 48.dp).semantics {
+                colors = ButtonDefaults.buttonColors(containerColor = saveContainer, contentColor = MaterialTheme.colorScheme.onPrimary),
+                modifier = Modifier.heightIn(min = 44.dp).semantics {
                     stateDescription = when (feedback) {
                         EditorSaveResult.SAVED -> "已保存"
                         EditorSaveResult.DRAFT_SAVED -> "草稿已保存"
@@ -117,15 +123,15 @@ fun EditorTopBar(title: String, onBack: () -> Unit, onSync: (() -> Unit)?, onSav
                         null -> "保存"
                     }
                 },
-                contentPadding = PaddingValues(horizontal = UiSpacing.medium),
-                shape = AppButtonStyle.shape
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                shape = AppButtonStyle.pillShape
             ) {
-                Crossfade(targetState = feedback == EditorSaveResult.SAVED || feedback == EditorSaveResult.DRAFT_SAVED,
+                Crossfade(targetState = savedNow,
                     animationSpec = tween(LocalEffects.current.duration(180)), label = "保存反馈", modifier = Modifier.size(18.dp)) { saved ->
                     Icon(if (saved) Icons.Default.Check else Icons.Default.Save, null, Modifier.size(18.dp))
                 }
                 Spacer(Modifier.width(6.dp))
-                Text("保存", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+                Text(if (savedNow) "已保存" else "保存", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
             }
         }
     )
@@ -235,7 +241,7 @@ private fun BackgroundTile(label: String, selected: Boolean, preset: BackgroundP
     val border by animateColorAsState(target, tween(LocalEffects.current.duration(AppMotion.state)), label = "背景选中")
     Column(Modifier.width(108.dp).pressFeedback().clickable(enabled = enabled, onClickLabel = "选择$label 背景", onClick = onClick).semantics { contentDescription = "$label 背景${if (selected) "，已选择" else ""}" }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.fillMaxWidth().height(72.dp).clip(RoundedCornerShape(16.dp))
-            .background(if (preset == null) Brush.verticalGradient(listOf(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.surface)) else {
+            .background(if (preset == null) Brush.linearGradient(listOf(MaterialTheme.colorScheme.primaryContainer.copy(alpha = .45f), MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = .35f))) else {
                 val (top, bottom) = palette(preset, dark); Brush.verticalGradient(listOf(top, bottom))
             })
             .border(if (selected) 2.dp else 1.dp, border, RoundedCornerShape(16.dp))) {

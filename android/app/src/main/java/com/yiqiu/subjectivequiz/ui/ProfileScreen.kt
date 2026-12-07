@@ -95,7 +95,7 @@ internal fun ProfileCard(repo: QuizRepository) {
             scheme.primary.copy(alpha = .13f), accents.mint.copy(alpha = .055f), Color.Transparent
         )))) {
             Box(Modifier.align(Alignment.TopEnd).offset(x = 30.dp, y = (-30).dp).size(130.dp)
-                .background(Brush.radialGradient(listOf(accents.amber.copy(alpha = .20f), Color.Transparent)), CircleShape))
+                .background(Brush.radialGradient(listOf(accents.rose.copy(alpha = .20f), Color.Transparent)), CircleShape))
             Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 22.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Box(
@@ -104,7 +104,7 @@ internal fun ProfileCard(repo: QuizRepository) {
                 ) {
                     val avatar = repo.profileAvatarPath?.let { rememberLocalImage(it, 256) }
                     Box(Modifier.fillMaxSize().clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(scheme.primary, accents.mint, accents.amber)))) {
+                        .background(Brush.linearGradient(listOf(scheme.primary, accents.mint, accents.rose)))) {
                         Box(Modifier.fillMaxSize().padding(3.dp).clip(CircleShape).background(scheme.primaryContainer)) {
                             if (avatar != null) Image(avatar.asImageBitmap(), "头像", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                             else Icon(Icons.Default.Person, null, Modifier.align(Alignment.Center).size(34.dp), tint = scheme.onPrimaryContainer)

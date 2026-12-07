@@ -180,11 +180,11 @@ internal fun BankManager(repo: QuizRepository, onBack: () -> Unit, onRecord: (St
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(AppLayout.page), verticalArrangement = Arrangement.spacedBy(AppLayout.gap)) {
             if (subject == null) {
                 item { Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    AppTonalButton(onClick = { name = ""; createBasic = true }, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Default.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("创建基础科目")
+                    AppButton(onClick = { name = ""; createBasic = true }, shape = AppButtonStyle.pillShape, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Default.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("创建基础科目", maxLines = 1)
                     }
-                    AppOutlinedButton(onClick = { createComposite = true }, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Default.AccountTree, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("创建综合科目")
+                    AppOutlinedButton(onClick = { createComposite = true }, shape = AppButtonStyle.pillShape, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Default.AccountTree, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("创建综合科目", maxLines = 1)
                     }
                 } }
                 val list = repo.subjects.filter { repo.isComposite(it.id) == composite }
@@ -202,8 +202,8 @@ internal fun BankManager(repo: QuizRepository, onBack: () -> Unit, onRecord: (St
                 if (!repo.isComposite(subject.id) && !comprehensive && chapterId == null) {
                     val chapters = repo.subjectChapters.filter { it.libraryId == library }.sortedBy { it.order }
                     item { Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        AppTonalButton(onClick = { createChapter = true }, modifier = Modifier.weight(1f)) { Icon(Icons.Default.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("新建章节") }
-                        AppOutlinedButton(enabled = chapters.size > 1, onClick = { sortingChapters = true }) { Icon(Icons.Default.SwapVert, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("调整顺序") }
+                        AppTonalButton(onClick = { createChapter = true }, shape = AppButtonStyle.pillShape, modifier = Modifier.weight(1f)) { Icon(Icons.Default.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("新建章节") }
+                        AppOutlinedButton(enabled = chapters.size > 1, onClick = { sortingChapters = true }, shape = AppButtonStyle.pillShape) { Icon(Icons.Default.SwapVert, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("调整顺序") }
                     } }
                     items(chapters, key = { it.id }) { c -> Box(Modifier.animateItemPlacement(androidx.compose.animation.core.tween(LocalEffects.current.duration(260)))) {
                         CatalogRow(c.name, "${repo.knowledgeSections.count { it.chapterId == c.id }} 个小节 · ${repo.banks.count { it.chapterId == c.id && it.kind == BankKind.REGULAR }} 个题库 · ${repo.banks.filter { it.chapterId == c.id && it.kind == BankKind.EXAMPLE }.sumOf { it.questions.size }} 道例题", { navTransition = PageTransition.PUSH; chapterId = c.id; sectionId = null }, { manageChapter = c }, leadingIcon = Icons.Default.Bookmarks)
@@ -212,8 +212,8 @@ internal fun BankManager(repo: QuizRepository, onBack: () -> Unit, onRecord: (St
                 } else if (chapter != null && sectionId == null && !chapterExercises) {
                     val sections = repo.knowledgeSections.filter { it.chapterId == chapter.id }.sortedBy { it.order }
                     item { Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        AppTonalButton(onClick = { createSection = true }, modifier = Modifier.weight(1f)) { Icon(Icons.Default.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("新建小节") }
-                        AppOutlinedButton(enabled = sections.size > 1, onClick = { sortingSections = true }) { Icon(Icons.Default.SwapVert, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("调整顺序") }
+                        AppTonalButton(onClick = { createSection = true }, shape = AppButtonStyle.pillShape, modifier = Modifier.weight(1f)) { Icon(Icons.Default.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("新建小节") }
+                        AppOutlinedButton(enabled = sections.size > 1, onClick = { sortingSections = true }, shape = AppButtonStyle.pillShape) { Icon(Icons.Default.SwapVert, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("调整顺序") }
                     } }
                     items(sections, key = { it.id }) { s -> Box(Modifier.animateItemPlacement(androidx.compose.animation.core.tween(LocalEffects.current.duration(260)))) {
                         CatalogRow(s.name, "${repo.banks.count { it.sectionId == s.id && it.kind == BankKind.REGULAR }} 个题库 · ${repo.exampleQuestionCount(s.id)} 道例题 · ${repo.knowledge.count { it.sectionId == s.id }} 个知识点", { navTransition = PageTransition.PUSH; sectionId = s.id }, { manageSection = s }, leadingIcon = Icons.Default.FolderOpen, accent = accents.mint)
@@ -228,7 +228,7 @@ internal fun BankManager(repo: QuizRepository, onBack: () -> Unit, onRecord: (St
                     if (example != null) item(key = "example-bank:${example.id}") {
                         ExampleBankCard(example, onClick = { onBank(example.id) })
                     }
-                    item { AppButton(onClick = { name = ""; error = ""; createBank = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(if (targetSection == null) "新建题库" else "新建普通题库") } }
+                    item { AppButton(onClick = { name = ""; error = ""; createBank = true }, shape = AppButtonStyle.pillShape, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(if (targetSection == null) "新建题库" else "新建普通题库") } }
                     if (regularBanks.isNotEmpty()) item {
                         Text(if (targetSection == null) "题库列表" else "本小节题库", style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
@@ -292,7 +292,6 @@ internal fun BankScreen(repo: QuizRepository, bankId: String?, onBack: () -> Uni
             title = if (exampleMode) "例题${sectionTitle?.let { " · $it" } ?: ""}" else bank?.name ?: "题库",
             onBack = onBack,
             actions = {
-                AppBarIconAction(KnowledgeIcon, "知识库", { showKnowledge = true }, enabled = bank != null)
                 if (!exampleMode) Box {
                     AppBarIconAction(Icons.Default.MoreVert, "题库操作", { bankMenu = true }, enabled = bank != null)
                     DropdownMenu(expanded = bankMenu, onDismissRequest = { bankMenu = false }) {
@@ -303,6 +302,7 @@ internal fun BankScreen(repo: QuizRepository, bankId: String?, onBack: () -> Uni
                         )
                     }
                 }
+                AppBarIconAction(KnowledgeIcon, "知识库", { showKnowledge = true }, enabled = bank != null)
                 AppBarTextAction(if (exampleMode) "继续录例题" else "继续录题", onRecord, enabled = bank != null, primary = true,
                     accent = if (exampleMode) accents.amber else null)
             }
@@ -352,12 +352,12 @@ internal fun BankScreen(repo: QuizRepository, bankId: String?, onBack: () -> Uni
                                 QuestionPreviewView(q.prompt, onImage)
                                 QuestionKnowledgeTags(repo, q.id)
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .40f))
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    AppTonalButton(onClick = { onNote(QuestionRef(bank.id, bank.name, q)) }, shape = AppButtonStyle.compactShape, contentPadding = AppButtonStyle.compactPadding) {
-                                        Icon(if (repo.hasNote(q.id)) Icons.Default.EditNote else Icons.Default.NoteAdd, "知识", Modifier.size(17.dp)); Spacer(Modifier.width(5.dp)); Text(if (repo.hasNote(q.id)) "本题知识" else "添加知识", style = MaterialTheme.typography.labelLarge)
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    AppTonalButton(onClick = { onEdit(q) }, shape = AppButtonStyle.pillShape, contentPadding = AppButtonStyle.compactPadding) {
+                                        Icon(Icons.Default.Visibility, "查看", Modifier.size(16.dp)); Spacer(Modifier.width(5.dp)); Text(if (exampleMode) "查看例题" else "查看题目", style = MaterialTheme.typography.labelLarge)
                                     }
-                                    AppTextButton(onClick = { onEdit(q) }) {
-                                        Icon(Icons.Default.Visibility, "查看", Modifier.size(17.dp)); Spacer(Modifier.width(4.dp)); Text(if (exampleMode) "查看例题" else "查看题目")
+                                    AppOutlinedButton(onClick = { onNote(QuestionRef(bank.id, bank.name, q)) }, shape = AppButtonStyle.pillShape, contentPadding = AppButtonStyle.compactPadding) {
+                                        Icon(if (repo.hasNote(q.id)) Icons.Default.EditNote else Icons.Default.NoteAdd, "知识", Modifier.size(16.dp)); Spacer(Modifier.width(5.dp)); Text(if (repo.hasNote(q.id)) "本题知识" else "添加知识", style = MaterialTheme.typography.labelLarge)
                                     }
                                     Spacer(Modifier.weight(1f))
                                     AppIconButton(

@@ -75,13 +75,13 @@ internal fun DataScreen(repo: QuizRepository, onBack: () -> Unit) {
             }
             AppCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    AppButton(enabled = !busy, onClick = { export.launch("主观题备份-${System.currentTimeMillis()}.zip") }, modifier = Modifier.fillMaxWidth()) {
+                    AppButton(enabled = !busy, onClick = { export.launch("主观题备份-${System.currentTimeMillis()}.zip") }, shape = AppButtonStyle.pillShape, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Default.Upload, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("导出整库备份")
                     }
-                    AppTonalButton(enabled = !busy, onClick = { import.launch(arrayOf("application/zip", "application/octet-stream")) }, modifier = Modifier.fillMaxWidth()) {
+                    AppTonalButton(enabled = !busy, onClick = { import.launch(arrayOf("application/zip", "application/octet-stream")) }, shape = AppButtonStyle.pillShape, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Default.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("恢复整库备份")
                     }
-                    AppOutlinedButton(colors = appOutlinedButtonColors(), onClick = { clearCache = true }, modifier = Modifier.fillMaxWidth()) {
+                    AppOutlinedButton(colors = appOutlinedButtonColors(), onClick = { clearCache = true }, shape = AppButtonStyle.pillShape, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Default.CleaningServices, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("清理拍照临时图片缓存")
                     }
                     androidx.compose.animation.AnimatedVisibility(visible = busy) { LinearProgressIndicator(Modifier.fillMaxWidth()) }
@@ -106,7 +106,7 @@ internal fun AboutScreen(onBack: () -> Unit) {
                 Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Box(Modifier.size(60.dp).background(Brush.linearGradient(listOf(
-                        MaterialTheme.colorScheme.primary, accents.mint, accents.amber)), RoundedCornerShape(19.dp)),
+                        MaterialTheme.colorScheme.primary, accents.mint, accents.rose)), RoundedCornerShape(19.dp)),
                         contentAlignment = Alignment.Center) {
                         Icon(KnowledgeIcon, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onPrimary)
                     }

@@ -31,9 +31,8 @@ object DraftNoteCodec {
         })
     }
     fun reconcile(context: Context, note: QuestionNote): QuestionNote {
-        val prefs = context.getSharedPreferences(StorageNames.PREFS, Context.MODE_PRIVATE)
-        val entries = KnowledgeCodec.decode(prefs.getString("knowledge_entries", null))
-        val value = JSONObject(prefs.getString("knowledge_redirects", "{}").orEmpty())
+        val entries = KnowledgeCodec.decode(QuizDatabaseStore.readDomainString(context, "knowledge_entries", null))
+        val value = JSONObject(QuizDatabaseStore.readDomainString(context, "knowledge_redirects", "{}").orEmpty())
         val redirects = value.keys().asSequence().associateWith { value.getString(it) }
         return KnowledgeDraftSync.reconcile(note, entries, redirects).note
     }

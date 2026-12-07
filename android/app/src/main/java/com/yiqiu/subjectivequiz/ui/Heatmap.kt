@@ -13,7 +13,10 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.KeyboardArrowRight
@@ -183,8 +186,14 @@ fun ContributionHeatmap(breakdown: Map<LocalDate, StudyDayStats>, modifier: Modi
                         isToday -> scheme.primary.copy(alpha = .60f)
                         else -> Color.Transparent
                     }, tween(duration), label = "打卡日期选择")
+                    val cellScale by animateFloatAsState(
+                        targetValue = if (isSelected && duration > 0) 1.06f else 1f,
+                        animationSpec = if (duration == 0) snap() else AppMotion.snappySpring,
+                        label = "打卡日期弹性"
+                    )
                     Box(
                         Modifier.weight(1f).aspectRatio(1f).padding(3.dp)
+                            .graphicsLayer { scaleX = cellScale; scaleY = cellScale }
                             .clip(RoundedCornerShape(9.dp))
                             .background(background)
                             .border(2.dp, outline, RoundedCornerShape(9.dp))

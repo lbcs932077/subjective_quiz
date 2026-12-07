@@ -2,15 +2,20 @@
 package com.yiqiu.subjectivequiz.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -168,11 +173,11 @@ internal fun PracticeSetup(repo: QuizRepository, onStart: () -> Unit, onResume: 
         ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                AppButton(enabled = canStartRange, onClick = { if (repo.practiceSession?.completed == false) restart = true else start() }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                AppButton(enabled = canStartRange, onClick = { if (repo.practiceSession?.completed == false) restart = true else start() }, shape = AppButtonStyle.pillShape, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                     Icon(Icons.Default.PlayArrow, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text("开始练习")
                 }
                 repo.practiceSession?.takeUnless { it.completed }?.let {
-                    AppTonalButton(onClick = onResume, modifier = Modifier.fillMaxWidth()) { Text("继续上次练习") }
+                    AppTonalButton(onClick = onResume, shape = AppButtonStyle.pillShape, modifier = Modifier.fillMaxWidth()) { Text("继续上次练习") }
                 }
             }
         }
@@ -285,19 +290,30 @@ internal fun PracticeScreen(repo: QuizRepository, onClose: () -> Unit, onImage: 
     }, bottomBar = {
         Box(
             modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)
-                .liquidGlass(RoundedCornerShape(26.dp), MaterialTheme.colorScheme.surface.copy(alpha = .94f), 4.dp)
+                .liquidGlass(RoundedCornerShape(28.dp), MaterialTheme.colorScheme.surface.copy(alpha = .94f), 4.dp)
         ) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (!revealed) {
-                    AppButton(onClick = { repo.revealPractice(sessionId) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                        Icon(Icons.Default.Visibility, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text("查看参考答案")
-                    }
-                } else {
-                    if (grade == null) Text("请先在上方完成自评", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.align(Alignment.CenterHorizontally))
-                    AppButton(enabled = grade != null, onClick = { confirm(s.index + 1) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                        Text(if (s.index == s.questions.lastIndex) "完成练习" else "确认并进入下一题")
-                        Spacer(Modifier.width(6.dp))
-                        Icon(if (s.index == s.questions.lastIndex) Icons.Default.DoneAll else Icons.Default.ChevronRight, null, Modifier.size(19.dp))
+            val dockDur = LocalEffects.current.duration(AppMotion.state)
+            AnimatedContent(
+                targetState = revealed,
+                transitionSpec = {
+                    if (dockDur == 0) fadeIn(snap()) togetherWith fadeOut(snap())
+                    else (fadeIn(tween(dockDur)) + slideInVertically(tween(dockDur, easing = AppMotion.arrival)) { it / 3 })
+                        .togetherWith(fadeOut(tween(dockDur / 2)) + slideOutVertically(tween(dockDur / 2)) { -it / 4 })
+                },
+                label = "底部操作切换"
+            ) { isRevealed ->
+                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (!isRevealed) {
+                        AppButton(onClick = { repo.revealPractice(sessionId) }, shape = AppButtonStyle.pillShape, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                            Icon(Icons.Default.Visibility, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text("查看参考答案")
+                        }
+                    } else {
+                        if (grade == null) Text("请先在上方完成自评", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.align(Alignment.CenterHorizontally))
+                        AppButton(enabled = grade != null, onClick = { confirm(s.index + 1) }, shape = AppButtonStyle.pillShape, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                            Text(if (s.index == s.questions.lastIndex) "完成练习" else "确认并进入下一题")
+                            Spacer(Modifier.width(6.dp))
+                            Icon(if (s.index == s.questions.lastIndex) Icons.Default.DoneAll else Icons.Default.ChevronRight, null, Modifier.size(19.dp))
+                        }
                     }
                 }
             }
@@ -329,14 +345,22 @@ internal fun PracticeScreen(repo: QuizRepository, onClose: () -> Unit, onImage: 
                     val wrongSelected = grade == false
                     val scheme = MaterialTheme.colorScheme
                     val haptics = LocalAppHaptics.current
+                    val animDur = LocalEffects.current.duration(AppMotion.state)
+                    val correctBg by animateColorAsState(if (correctSelected) accents.success else scheme.surfaceContainerHigh, tween(animDur), label = "答对底色")
+                    val correctFg by animateColorAsState(if (correctSelected) Color.White else scheme.onSurface, tween(animDur), label = "答对文字")
+                    val wrongBg by animateColorAsState(if (wrongSelected) scheme.error else scheme.surfaceContainerHigh, tween(animDur), label = "答错底色")
+                    val wrongFg by animateColorAsState(if (wrongSelected) scheme.onError else scheme.onSurface, tween(animDur), label = "答错文字")
+                    val correctScale by animateFloatAsState(if (correctSelected) 1.02f else if (wrongSelected) .97f else 1f, if (animDur == 0) snap() else AppMotion.snappySpring, label = "答对弹性")
+                    val wrongScale by animateFloatAsState(if (wrongSelected) 1.02f else if (correctSelected) .97f else 1f, if (animDur == 0) snap() else AppMotion.snappySpring, label = "答错弹性")
                     AppButton(
                         enabled = !locked,
                         onClick = { haptics.confirm(); repo.gradePractice(true, sessionId) },
-                        modifier = Modifier.weight(1f).heightIn(min = 50.dp),
+                        shape = AppButtonStyle.pillShape,
+                        modifier = Modifier.weight(1f).heightIn(min = 50.dp).graphicsLayer { scaleX = correctScale; scaleY = correctScale },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (correctSelected) accents.mint else scheme.surfaceContainerHigh,
-                            contentColor = if (correctSelected) Color.White else scheme.onSurface,
-                            disabledContainerColor = if (correctSelected) accents.mint.copy(alpha = .75f) else scheme.surfaceVariant.copy(alpha = .5f),
+                            containerColor = correctBg,
+                            contentColor = correctFg,
+                            disabledContainerColor = if (correctSelected) accents.success.copy(alpha = .75f) else scheme.surfaceVariant.copy(alpha = .5f),
                             disabledContentColor = if (correctSelected) Color.White else scheme.onSurfaceVariant
                         ),
                         elevation = ButtonDefaults.buttonElevation(if (correctSelected) 2.dp else 0.dp)
@@ -346,10 +370,11 @@ internal fun PracticeScreen(repo: QuizRepository, onClose: () -> Unit, onImage: 
                     AppButton(
                         enabled = !locked,
                         onClick = { haptics.reject(); repo.gradePractice(false, sessionId) },
-                        modifier = Modifier.weight(1f).heightIn(min = 50.dp),
+                        shape = AppButtonStyle.pillShape,
+                        modifier = Modifier.weight(1f).heightIn(min = 50.dp).graphicsLayer { scaleX = wrongScale; scaleY = wrongScale },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (wrongSelected) scheme.error else scheme.surfaceContainerHigh,
-                            contentColor = if (wrongSelected) scheme.onError else scheme.onSurface,
+                            containerColor = wrongBg,
+                            contentColor = wrongFg,
                             disabledContainerColor = if (wrongSelected) scheme.error.copy(alpha = .75f) else scheme.surfaceVariant.copy(alpha = .5f),
                             disabledContentColor = if (wrongSelected) scheme.onError else scheme.onSurfaceVariant
                         ),
@@ -393,7 +418,7 @@ internal fun AnswerCard(states: List<AnswerCardState>, current: Int, onClick: (I
             itemsIndexed(states, key = { index, _ -> index }) { i, state ->
                 val background by animateColorAsState(when {
                     i == current -> MaterialTheme.colorScheme.primaryContainer
-                    state == AnswerCardState.CORRECT -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = .50f)
+                    state == AnswerCardState.CORRECT -> LocalAppAccents.current.success.copy(alpha = .22f)
                     state == AnswerCardState.WRONG -> MaterialTheme.colorScheme.errorContainer.copy(alpha = .50f)
                     else -> MaterialTheme.colorScheme.surface
                 }, tween(effects.duration(AppMotion.state)), label = "答题状态")
@@ -446,7 +471,7 @@ internal fun ResultScreen(results: Collection<Boolean>, onClose: () -> Unit) {
                     Text("已计入学习打卡", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            AppButton(onClick = onClose, modifier = Modifier.padding(top = 24.dp).fillMaxWidth().heightIn(min = 56.dp)) { Text("返回首页") }
+            AppButton(onClick = onClose, shape = AppButtonStyle.pillShape, modifier = Modifier.padding(top = 24.dp).fillMaxWidth().heightIn(min = 56.dp)) { Text("返回首页") }
         }
     }
 }
@@ -471,7 +496,7 @@ internal fun StudyCountBadge(text: String) {
         border = BorderStroke(.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = .12f))) {
         Row(Modifier.padding(horizontal = 13.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Default.CheckCircleOutline, null, Modifier.size(18.dp), tint = accents.mint)
+            Icon(Icons.Default.CheckCircleOutline, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
             Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
         }
     }

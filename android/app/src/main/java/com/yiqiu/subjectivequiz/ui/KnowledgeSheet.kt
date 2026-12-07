@@ -64,8 +64,11 @@ internal fun KnowledgeSheet(onDismissRequest: () -> Unit, content: @Composable C
         properties = DialogProperties(usePlatformDefaultWidth = true, decorFitsSystemWindows = false)) {
         SheetWindowEffect(MaterialTheme.colorScheme.surfaceContainerLow, fillWindow = true)
         val liveOffset = if (effects.duration(1) == 0) 0f else (drag * followRatio + rebound.value).coerceAtLeast(0f)
+        val dragProgress = (liveOffset / (threshold * 1.4f)).coerceIn(0f, 1f)
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
-            Box(Modifier.matchParentSize().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { dismiss() })
+            Box(Modifier.matchParentSize()
+                .background(Color.Black.copy(alpha = (1f - dragProgress) * .08f))
+                .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { dismiss() })
             // Paint beneath the gesture bar too; content padding must not expose the app background.
             val bottomFill = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
                 with(LocalDensity.current) { liveOffset.toDp() }

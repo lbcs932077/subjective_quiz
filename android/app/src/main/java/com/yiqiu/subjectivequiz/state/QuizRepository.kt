@@ -76,6 +76,7 @@ class QuizRepository(private val context: Context, private val today: () -> java
     var themePreferences by mutableStateOf(ThemePreferences()); private set
     var eyeComfortPreferences by mutableStateOf(EyeComfortPreferences()); private set
     var aiPreferences by mutableStateOf(AiPreferences()); private set
+    var updatePreferences by mutableStateOf(UpdatePreferences()); private set
 
     init { loadAndMigrate(); reconcileActiveReviewActivities() }
 
@@ -199,6 +200,7 @@ class QuizRepository(private val context: Context, private val today: () -> java
         themePreferences = ThemePreferences.fromHex(prefs.getString(KEY_THEME_SEED, null))
         eyeComfortPreferences = parseEyeComfort(runCatching { JSONObject(prefs.getString(KEY_EYE_COMFORT, "{}").orEmpty()) }.getOrNull())
         aiPreferences = AiPreferences.decode(prefs.getString("ai_preferences", null))
+        updatePreferences = UpdatePreferences.decode(prefs.getString(KEY_UPDATE_PREFS, null))
         SubjectCatalog.validate(basicSubjects, compositeSubjects, knowledgeChapters, banks, knowledge, notes.values.toList(), sections = knowledgeSections)
         if (exampleBanksAdded) {
             check(prefs.edit().putString(KEY_BANKS, QuestionJsonCodec.banksToJson(banks)).commit()) { "例题题库初始化失败" }
@@ -232,6 +234,12 @@ class QuizRepository(private val context: Context, private val today: () -> java
         if (value == eyeComfortPreferences) return
         check(prefs.edit().putString(KEY_EYE_COMFORT, eyeComfortJson(value).toString()).commit()) { "无法保存护眼设置" }
         eyeComfortPreferences = value
+    }
+
+    fun updateAppUpdatePreferences(value: UpdatePreferences) {
+        if (value == updatePreferences) return
+        check(prefs.edit().putString(KEY_UPDATE_PREFS, value.toJson().toString()).commit()) { "无法保存更新设置" }
+        updatePreferences = value
     }
 
     private val backgroundDir get() = File(context.filesDir, StorageNames.BACKGROUND).apply { mkdirs() }
@@ -960,7 +968,9 @@ class QuizRepository(private val context: Context, private val today: () -> java
         }
 
         if(owner!=null && pageCandidates!=null && banks.any {b->b.questions.any {it.id==owner.questionId}}) {
-            nextNotes[owner.questionId]=owner.copy(updatedAt=System.currentTimeMillis(),blocks=owner.blocks.map {b->pageCandidates[b.id]?.toBlock(b.id) ?: b}.distinctBy {it.knowledgeId ?: it.id})
+            val savedBlocks = owner.blocks.map {b->pageCandidates[b.id]?.toBlock(b.id) ?: b}.distinctBy {it.knowledgeId ?: it.id}
+            if (savedBlocks.isEmpty()) nextNotes.remove(owner.questionId)
+            else nextNotes[owner.questionId] = owner.copy(updatedAt=System.currentTimeMillis(), blocks=savedBlocks)
         }
 
         val redirects = knowledgeRedirects.mapValues {mapping[it.value] ?: it.value}.toMutableMap().apply {putAll(mapping)}
@@ -1066,7 +1076,7 @@ class QuizRepository(private val context: Context, private val today: () -> java
         banks[bi] = bank.copy(questions = qs)
         knowledge.clear(); knowledge.addAll(prepared.entries)
         replaceActivities(nextActivities)
-        if (note.blocks.isEmpty()) notes.remove(question.id) else notes[question.id] = prepared.note.copy(updatedAt = System.currentTimeMillis())
+        if (prepared.note.blocks.isEmpty()) notes.remove(question.id) else notes[question.id] = prepared.note.copy(updatedAt = System.currentTimeMillis())
         refreshSnapshots(bankId, question)
         practiceSession?.let { session ->
             practiceSession = session.copy(questions = session.questions.map { ref ->
@@ -1183,6 +1193,7 @@ class QuizRepository(private val context: Context, private val today: () -> java
         internal const val KEY_PROFILE_BACKGROUND = "profile_background"
         internal const val KEY_THEME_SEED = "theme_seed_color"
         internal const val KEY_EYE_COMFORT = "eye_comfort"
+        internal const val KEY_UPDATE_PREFS = "update_preferences"
     }
 }
 

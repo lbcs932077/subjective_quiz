@@ -68,21 +68,55 @@ internal object AppMotion {
     val bounceSpring: SpringSpec<Float> = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = 620f)
 }
 
-/** Three harmonised accents derived from the user's seed, for richer page composition. */
-internal data class AppAccents(val mint: Color, val amber: Color, val rose: Color)
+/** Harmonised theme-derived accents plus semantic feedback tones, consistent for every seed color. */
+internal data class AppAccents(
+    val mint: Color,
+    val amber: Color,
+    val rose: Color,
+    val success: Color = Color(0xFF2B8A6E)
+)
 internal val LocalAppAccents = staticCompositionLocalOf {
-    AppAccents(Color(0xFF3E8E7E), Color(0xFFB27A35), Color(0xFFA34E70))
+    AppAccents(Color(0xFF3E8E7E), Color(0xFFB27A35), Color(0xFFA34E70), Color(0xFF2B8A6E))
+}
+
+/** Shifts a seed color's hue while preserving consistent chroma/value so every seed produces equally rich effects. */
+internal fun shiftSeedHue(seedColor: Int, degrees: Float, saturationScale: Float = 0.88f, minSat: Float = 0.34f): Int {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(seedColor, hsv)
+    val achromatic = hsv[1] < 0.06f
+    hsv[0] = (hsv[0] + degrees + 360f) % 360f
+    hsv[1] = if (achromatic) hsv[1] else (hsv[1] * saturationScale).coerceIn(minSat, 0.78f)
+    hsv[2] = hsv[2].coerceIn(0.42f, 0.86f)
+    return android.graphics.Color.HSVToColor(hsv)
+}
+
+/** Softens chroma for secondary tonal roles while preserving the user's chosen hue. */
+internal fun softenSeed(seedColor: Int, saturationScale: Float = 0.44f): Int {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(seedColor, hsv)
+    hsv[1] = (hsv[1] * saturationScale).coerceIn(0f, 0.45f)
+    hsv[2] = hsv[2].coerceIn(0.38f, 0.84f)
+    return android.graphics.Color.HSVToColor(hsv)
 }
 
 /**
- * A fixed supporting trio keeps the app recognisable across user-chosen seeds.
- * It is deliberately lower-chroma than the primary so accents never compete with actions.
+ * Derives a harmonised supporting palette directly from the user's seed so every theme color
+ * gets the same multi-tone depth across cards, badges, gradients, and navigation highlights.
  */
-private fun accentAccents(dark: Boolean) = AppAccents(
-    mint = if (dark) Color(0xFF86D6C9) else Color(0xFF2F7D74),
-    amber = if (dark) Color(0xFFE8BE7D) else Color(0xFFA9742E),
-    rose = if (dark) Color(0xFFE7A6BE) else Color(0xFFA34E70)
-)
+internal fun accentAccents(seedColor: Int, dark: Boolean): AppAccents {
+    val primaryAccent = Color(MaterialColors.getColorRoles(seedColor, !dark).accent)
+    val plusRoles = MaterialColors.getColorRoles(shiftSeedHue(seedColor, 38f, 0.90f), !dark)
+    val minusRoles = MaterialColors.getColorRoles(shiftSeedHue(seedColor, -38f, 0.92f), !dark)
+    val baseAmber = if (dark) Color(0xFFE8BE7D) else Color(0xFFA9742E)
+    val harmonizedAmber = androidx.compose.ui.graphics.lerp(baseAmber, primaryAccent, 0.10f)
+    val success = if (dark) Color(0xFF7CD4B8) else Color(0xFF2B8A6E)
+    return AppAccents(
+        mint = Color(plusRoles.accent),
+        amber = harmonizedAmber,
+        rose = Color(minusRoles.accent),
+        success = success
+    )
+}
 
 // Read only in effects/draw, so animation frames don't recompose Markdown and entire lists.
 private val LocalPageArrival = staticCompositionLocalOf<() -> Boolean> { { false } }
@@ -91,50 +125,54 @@ private val LightColors = lightColorScheme(
     primary = Color(0xFF6750A4), onPrimary = Color.White,
     primaryContainer = Color(0xFFEADDFF), onPrimaryContainer = Color(0xFF29164A),
     secondary = Color(0xFF625B71), secondaryContainer = Color(0xFFE8DEF8),
-    tertiary = Color(0xFF3E6F68), onTertiary = Color.White,
-    background = Color(0xFFF4F6F7), onBackground = Color(0xFF1D252A),
-    surface = Color(0xFFFDFDFE), onSurface = Color(0xFF1D252A),
-    surfaceVariant = Color(0xFFE9EEF0), onSurfaceVariant = Color(0xFF58656C),
-    outline = Color(0xFF767D8C), outlineVariant = Color(0xFFDDE1EB),
+    tertiary = Color(0xFF7D5260), onTertiary = Color.White,
+    background = Color(0xFFF5F5F6), onBackground = Color(0xFF1A1C1E),
+    surface = Color(0xFFFDFDFD), onSurface = Color(0xFF1A1C1E),
+    surfaceVariant = Color(0xFFEAEAEB), onSurfaceVariant = Color(0xFF494B4F),
+    outline = Color(0xFF76787D), outlineVariant = Color(0xFFDADCE0),
     error = Color(0xFFB3261E), errorContainer = Color(0xFFF9DEDC), onErrorContainer = Color(0xFF410E0B)
 )
 private val DarkColors = darkColorScheme(
     primary = Color(0xFFD0BCFF), onPrimary = Color(0xFF36235F),
     primaryContainer = Color(0xFF4F378B), onPrimaryContainer = Color(0xFFEADDFF),
     secondary = Color(0xFFCCC2DC), secondaryContainer = Color(0xFF4A4458),
-    tertiary = Color(0xFF9CD3C9), onTertiary = Color(0xFF053731),
-    background = Color(0xFF0F1417), onBackground = Color(0xFFE7ECEF),
-    surface = Color(0xFF181F22), onSurface = Color(0xFFE7ECEF),
-    surfaceVariant = Color(0xFF252E32), onSurfaceVariant = Color(0xFFB7C2C7),
-    outline = Color(0xFF8B98AB), outlineVariant = Color(0xFF394455),
+    tertiary = Color(0xFFEFB8C8), onTertiary = Color(0xFF492532),
+    background = Color(0xFF101113), onBackground = Color(0xFFECEEEF),
+    surface = Color(0xFF17181B), onSurface = Color(0xFFECEEEF),
+    surfaceVariant = Color(0xFF25262A), onSurfaceVariant = Color(0xFFC0C4C9),
+    outline = Color(0xFF8C9098), outlineVariant = Color(0xFF3A3D44),
     error = Color(0xFFF2B8B5), errorContainer = Color(0xFF8C1D18), onErrorContainer = Color(0xFFF9DEDC)
 )
 
 internal fun themeColorScheme(seedColor: Int, dark: Boolean): ColorScheme {
     val roles = MaterialColors.getColorRoles(seedColor, !dark)
-    val mintSeed = if (dark) 0xFF6BC4B5.toInt() else 0xFF2F7D74.toInt()
-    val mintRoles = MaterialColors.getColorRoles(mintSeed, !dark)
+    val secondaryRoles = MaterialColors.getColorRoles(softenSeed(seedColor), !dark)
+    val tertiaryRoles = MaterialColors.getColorRoles(shiftSeedHue(seedColor, 38f, 0.90f), !dark)
     val base = if (dark) DarkColors else LightColors
     val accent = Color(roles.accent)
     fun tinted(color: Color, amount: Float) = androidx.compose.ui.graphics.lerp(color, accent, amount)
-    val secondaryContainer = tinted(if (dark) Color(0xFF293240) else Color(0xFFE7EDF6), if (dark) .20f else .16f)
     return base.copy(
-        surface = tinted(base.surface, .018f),
-        surfaceDim = if (dark) Color(0xFF11151C) else Color(0xFFDCE1E8),
-        surfaceBright = if (dark) Color(0xFF343E4C) else Color(0xFFFCFDFE),
-        surfaceContainerLowest = if (dark) Color(0xFF0D1117) else Color.White,
-        surfaceContainerLow = tinted(if (dark) Color(0xFF191F28) else Color(0xFFF6F8FC), .018f),
-        surfaceContainer = tinted(if (dark) Color(0xFF202733) else Color(0xFFEEF2F8), .018f),
-        surfaceContainerHigh = tinted(if (dark) Color(0xFF28313E) else Color(0xFFE8EDF5), .018f),
-        surfaceContainerHighest = tinted(if (dark) Color(0xFF313B4A) else Color(0xFFE0E6EF), .018f),
+        background = tinted(base.background, if (dark) .055f else .048f),
+        onBackground = tinted(base.onBackground, if (dark) .04f else .05f),
+        surface = tinted(base.surface, if (dark) .040f else .024f),
+        onSurface = tinted(base.onSurface, if (dark) .04f else .05f),
+        surfaceVariant = tinted(base.surfaceVariant, if (dark) .085f else .070f),
+        onSurfaceVariant = tinted(base.onSurfaceVariant, if (dark) .08f else .10f),
+        outline = tinted(base.outline, if (dark) .16f else .15f),
+        outlineVariant = tinted(base.outlineVariant, if (dark) .16f else .14f),
+        surfaceDim = tinted(if (dark) Color(0xFF101113) else Color(0xFFDCDDE0), if (dark) .05f else .055f),
+        surfaceBright = tinted(if (dark) Color(0xFF34363B) else Color(0xFFFCFCFD), if (dark) .07f else .020f),
+        surfaceContainerLowest = tinted(if (dark) Color(0xFF0C0D0F) else Color.White, if (dark) .03f else .012f),
+        surfaceContainerLow = tinted(if (dark) Color(0xFF191B1E) else Color(0xFFF7F7F8), if (dark) .050f else .036f),
+        surfaceContainer = tinted(if (dark) Color(0xFF202226) else Color(0xFFF0F0F2), if (dark) .062f else .050f),
+        surfaceContainerHigh = tinted(if (dark) Color(0xFF282A2F) else Color(0xFFE9E9EC), if (dark) .075f else .065f),
+        surfaceContainerHighest = tinted(if (dark) Color(0xFF313339) else Color(0xFFE2E2E6), if (dark) .090f else .080f),
         primary = Color(roles.accent), onPrimary = Color(roles.onAccent),
         primaryContainer = Color(roles.accentContainer), onPrimaryContainer = Color(roles.onAccentContainer),
-        secondary = tinted(if (dark) Color(0xFFB7C4D6) else Color(0xFF455468), .28f),
-        onSecondary = if (dark) Color(0xFF111822) else Color.White,
-        secondaryContainer = secondaryContainer,
-        onSecondaryContainer = if (dark) Color(0xFFE3ECF8) else Color(0xFF1D2B3A),
-        tertiary = Color(mintRoles.accent), onTertiary = Color(mintRoles.onAccent),
-        tertiaryContainer = Color(mintRoles.accentContainer), onTertiaryContainer = Color(mintRoles.onAccentContainer),
+        secondary = Color(secondaryRoles.accent), onSecondary = Color(secondaryRoles.onAccent),
+        secondaryContainer = Color(secondaryRoles.accentContainer), onSecondaryContainer = Color(secondaryRoles.onAccentContainer),
+        tertiary = Color(tertiaryRoles.accent), onTertiary = Color(tertiaryRoles.onAccent),
+        tertiaryContainer = Color(tertiaryRoles.accentContainer), onTertiaryContainer = Color(tertiaryRoles.onAccentContainer),
         surfaceTint = Color(roles.accent), inversePrimary = Color(MaterialColors.getColorRoles(seedColor, dark).accent)
     )
 }
@@ -170,7 +208,7 @@ fun AppTheme(dark: Boolean = isSystemInDarkTheme(), seedColor: Int = DEFAULT_THE
         onDispose { context.contentResolver.unregisterContentObserver(observer) }
     }
     val lowMemory = remember(context) { (context.getSystemService(ActivityManager::class.java)).isLowRamDevice }
-    val accents = remember(dark) { accentAccents(dark) }
+    val accents = remember(activeSeed, dark) { accentAccents(activeSeed, dark) }
     val haptics = rememberAppHaptics()
     CompositionLocalProvider(LocalEffects provides EffectsPolicy(Build.VERSION.SDK_INT, lowMemory, animations),
         LocalAppHaptics provides haptics,

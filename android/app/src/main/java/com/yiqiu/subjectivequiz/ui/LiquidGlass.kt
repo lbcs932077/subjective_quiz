@@ -53,9 +53,11 @@ internal fun GlassScene(
     var origin by remember { mutableStateOf(Offset.Zero) }
     val top = if (background is ProfileBackground.Preset) palette(background.id, dark).first else scheme.background
     val bottom = if (background is ProfileBackground.Preset) palette(background.id, dark).second else scheme.surfaceVariant
-    val bitmap by produceState<Bitmap?>(null, background, dark, viewport, top, bottom, scheme.primary) {
+    val bitmap by produceState<Bitmap?>(null, background, dark, viewport, top, bottom, scheme.primary, scheme.tertiary) {
         if (viewport.width > 0 && viewport.height > 0) {
-            value = withContext(Dispatchers.Default) { rasterBackground(background, viewport, top.toArgb(), bottom.toArgb(), dark, scheme.primary.toArgb()) }
+            value = withContext(Dispatchers.Default) {
+                rasterBackground(background, viewport, top.toArgb(), bottom.toArgb(), dark, scheme.primary.toArgb(), scheme.tertiary.toArgb())
+            }
         }
     }
     Box(modifier.background(scheme.background).onSizeChanged { viewport = it }.onGloballyPositioned { origin = it.positionInRoot() }) {
@@ -68,16 +70,17 @@ internal fun GlassScene(
     }
 }
 
-private fun rotateHue(color: Int, degrees: Float): Int {
+private fun harmonizeBloom(color: Int, degrees: Float, dark: Boolean): Int {
     val hsv = FloatArray(3)
     android.graphics.Color.colorToHSV(color, hsv)
     hsv[0] = (hsv[0] + degrees + 360f) % 360f
-    hsv[1] = (hsv[1].coerceAtLeast(.28f) * .82f).coerceIn(.28f, .62f)
-    hsv[2] = if (android.graphics.Color.luminance(color) > .5f) .58f else .80f
+    // Normalize chroma and value so every theme hue casts an equally vivid, airy atmosphere.
+    hsv[1] = if (hsv[1] < 0.06f) 0.10f else hsv[1].coerceIn(0.42f, 0.74f)
+    hsv[2] = if (dark) 0.72f else 0.84f
     return android.graphics.Color.HSVToColor(hsv)
 }
 
-private fun rasterBackground(background: ProfileBackground, viewport: IntSize, top: Int, bottom: Int, dark: Boolean, accent: Int): Bitmap {
+private fun rasterBackground(background: ProfileBackground, viewport: IntSize, top: Int, bottom: Int, dark: Boolean, accent: Int, tertiary: Int): Bitmap {
     val scale = min(1f, 1920f / max(viewport.width, viewport.height))
     val width = max(1, (viewport.width * scale).roundToInt())
     val height = max(1, (viewport.height * scale).roundToInt())
@@ -92,15 +95,17 @@ private fun rasterBackground(background: ProfileBackground, viewport: IntSize, t
             android.graphics.Color.TRANSPARENT, Shader.TileMode.CLAMP)
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
     }
+    val primaryBloom = harmonizeBloom(accent, 0f, dark)
+    val companionBloom = harmonizeBloom(tertiary, 0f, dark)
+    val counterBloom = harmonizeBloom(accent, -46f, dark)
     if (background !is ProfileBackground.Image) {
-        // Layered, low-frequency light: a cool top-left wash, an accent bloom and a
-        // complementary counter-light at the bottom. It stays static so glass sampling
-        // and long reading sessions remain cheap.
+        // Layered, low-frequency light: a soft top-left wash, primary accent bloom,
+        // analogous companion bloom, and counter-light at the bottom—identical richness for every seed.
         bloom(width * .06f, height * .02f, width * 1.02f,
-            if (dark) android.graphics.Color.WHITE else android.graphics.Color.WHITE, if (dark) 8 else 24)
-        bloom(width * .96f, -height * .04f, width * 1.18f, accent, if (dark) 20 else 34)
-        bloom(width * -.08f, height * .72f, width * .95f, rotateHue(accent, 268f), if (dark) 16 else 24)
-        bloom(width * .56f, height * 1.06f, width * .88f, rotateHue(accent, 74f), if (dark) 10 else 18)
+            android.graphics.Color.WHITE, if (dark) 9 else 26)
+        bloom(width * .95f, -height * .03f, width * 1.18f, primaryBloom, if (dark) 28 else 44)
+        bloom(width * -.06f, height * .68f, width * .98f, companionBloom, if (dark) 22 else 32)
+        bloom(width * .62f, height * 1.04f, width * .92f, counterBloom, if (dark) 16 else 24)
         paint.shader = LinearGradient(0f, height * .56f, 0f, height.toFloat(),
             android.graphics.Color.TRANSPARENT,
             android.graphics.Color.argb(if (dark) 34 else 10, 0, 0, 0), Shader.TileMode.CLAMP)
@@ -124,8 +129,8 @@ private fun rasterBackground(background: ProfileBackground, viewport: IntSize, t
             it.recycle()
         }
         // Keep the same accent atmosphere over a personal photo, just quieter.
-        bloom(width * .94f, -height * .04f, width * 1.1f, accent, if (dark) 12 else 16)
-        bloom(width * -.06f, height * .78f, width * .9f, rotateHue(accent, 268f), if (dark) 8 else 12)
+        bloom(width * .94f, -height * .04f, width * 1.1f, primaryBloom, if (dark) 14 else 18)
+        bloom(width * -.06f, height * .78f, width * .9f, companionBloom, if (dark) 10 else 14)
     }
     return raster
 }

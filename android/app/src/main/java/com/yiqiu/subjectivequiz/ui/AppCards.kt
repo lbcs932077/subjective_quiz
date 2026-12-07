@@ -54,31 +54,36 @@ internal fun AppCard(
         elevation = if (colors == null) depth else 3.dp,
         shape = shape,
         clip = false,
-        ambientColor = scheme.onSurface.copy(alpha = .035f),
-        spotColor = scheme.onSurface.copy(alpha = .065f)
+        ambientColor = scheme.primary.copy(alpha = .055f),
+        spotColor = scheme.primary.copy(alpha = .095f)
     ) else Modifier
     val wash = when (role) {
-        CardRole.STATISTIC -> listOf(scheme.primary.copy(alpha = .090f), accents.mint.copy(alpha = .035f), Color.Transparent)
-        CardRole.GLASS -> listOf(scheme.primary.copy(alpha = .060f), Color.Transparent, scheme.primary.copy(alpha = .018f))
-        CardRole.READING -> listOf(scheme.primary.copy(alpha = .020f), Color.Transparent, scheme.surface.copy(alpha = .0f))
-        else -> listOf(scheme.primary.copy(alpha = .045f), Color.Transparent, scheme.primary.copy(alpha = .012f))
+        CardRole.STATISTIC -> listOf(scheme.primary.copy(alpha = .105f), scheme.tertiary.copy(alpha = .045f), Color.Transparent)
+        CardRole.GLASS -> listOf(scheme.primary.copy(alpha = .072f), Color.Transparent, scheme.tertiary.copy(alpha = .024f))
+        CardRole.READING -> listOf(scheme.primary.copy(alpha = .026f), Color.Transparent, scheme.surface.copy(alpha = .0f))
+        else -> listOf(scheme.primary.copy(alpha = .055f), Color.Transparent, scheme.tertiary.copy(alpha = .018f))
     }
     Card(
         modifier = modifier.then(shadow).then(visual), shape = shape,
         colors = colors ?: CardDefaults.cardColors(containerColor = if (glass) Color.Transparent else scheme.surface, contentColor = scheme.onSurface),
-        border = BorderStroke(if (glass) .8.dp else .7.dp, scheme.outlineVariant.copy(alpha = if (glass) .44f else .30f)),
+        border = BorderStroke(if (glass) .85.dp else .75.dp, scheme.outlineVariant.copy(alpha = if (glass) .48f else .34f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(Modifier.fillMaxWidth()
             .then(if (colors == null) Modifier.background(Brush.verticalGradient(wash)) else Modifier)
             .drawWithContent {
                 drawContent()
-                // A fine edge light gives the translucent surface a crafted, tactile rim.
+                // A fine theme-kissed edge light gives the translucent surface a crafted, tactile rim.
+                val rimHighlight = androidx.compose.ui.graphics.lerp(
+                    if (dark) Color.White else Color.White,
+                    scheme.primary,
+                    if (dark) .28f else .18f
+                )
                 drawLine(
-                    brush = Brush.horizontalGradient(listOf(Color.Transparent, scheme.onSurface.copy(alpha = if (dark) .10f else .18f), Color.Transparent)),
+                    brush = Brush.horizontalGradient(listOf(Color.Transparent, rimHighlight.copy(alpha = if (dark) .16f else .34f), Color.Transparent)),
                     start = Offset(size.width * .12f, .6f.dp.toPx()),
                     end = Offset(size.width * .88f, .6f.dp.toPx()),
-                    strokeWidth = .7.dp.toPx()
+                    strokeWidth = .8.dp.toPx()
                 )
             }, content = content)
     }
@@ -146,9 +151,9 @@ internal fun GlassNavigation(selectedIndex: Int, itemCount: Int = 4, content: @C
                 scaleY = 1f - travelFraction * .04f
             }
             .background(Brush.verticalGradient(listOf(
-                scheme.primaryContainer.copy(alpha = if (dark) .88f else .92f),
-                accents.mint.copy(alpha = if (dark) .20f else .14f),
-                scheme.primaryContainer.copy(alpha = if (dark) .56f else .62f)
+                scheme.primaryContainer.copy(alpha = if (dark) .90f else .94f),
+                scheme.tertiaryContainer.copy(alpha = if (dark) .32f else .28f),
+                scheme.primaryContainer.copy(alpha = if (dark) .60f else .66f)
             )), RoundedCornerShape(22.dp))
             .then(Modifier.drawWithContent {
                 drawContent()
