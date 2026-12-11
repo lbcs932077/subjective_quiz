@@ -123,7 +123,7 @@ internal fun AppBarTextAction(
     if (primary) AppButton(onClick, enabled = enabled, shape = shape,
         colors = if (accent != null) ButtonDefaults.buttonColors(
             containerColor = accent,
-            contentColor = if (accent.luminance() > .52f) Color(0xFF1F160A) else Color.White
+            contentColor = if (accent.luminance() > .44f) Color(0xFF101D1E) else Color.White
         ) else ButtonDefaults.buttonColors(),
         modifier = Modifier.heightIn(min = 44.dp), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp), content = content)
     else AppOutlinedButton(onClick, enabled = enabled, shape = shape,

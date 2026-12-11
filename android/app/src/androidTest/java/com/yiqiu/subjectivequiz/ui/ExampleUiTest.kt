@@ -105,10 +105,40 @@ class ExampleUiTest {
                 QuestionEditor(repo, ordinaryBank.id, ordinary, onBack = {}, onDone = {}, onImage = {})
             } } }
             await("第 3 题"); await("把本题设为例题"); click("设为例题")
+            await("已设为例题")
             val example = repo.exampleBank(section.id)?.questions?.firstOrNull { it.id != ordinary.id }
             assertNotNull(example)
             assertEquals(ordinary.prompt.markdownText(), example!!.prompt.markdownText())
             assertEquals(listOf(knowledge.id), repo.noteFor(example.id).blocks.map { it.knowledgeId })
+            click("管理")
+            await("移除例题副本"); click("移除例题副本")
+            await("确认移除"); click("确认移除")
+            await("把本题设为例题")
+            assertTrue(repo.exampleBank(section.id)?.questions?.isEmpty() == true)
+            assertEquals(1, repo.banks.first { it.id == ordinaryBank.id }.questions.size)
+        }
+    }
+
+    @Test fun recordingEditorStagesIncompleteExampleAndAllowsToggle() {
+        val ordinaryBank = repo.createBank("课后题", subject.id, chapter.id, section.id)
+        val draftId = java.util.UUID.randomUUID().toString()
+        val prompt = QuestionContent.Blocks(listOf(KnowledgeContentBlock(text = "只有题面，还没填答案")))
+        val emptyAnswer = QuestionContent.Blocks(listOf(KnowledgeContentBlock(text = "")))
+        val block = NoteBlock(kind = NoteBlockKind.MARKDOWN, text = "", title = "待补全知识点",
+            destinationLibraryId = section.libraryId, destinationSectionId = section.id)
+        com.yiqiu.subjectivequiz.state.EditorDraftStore(context).write(
+            com.yiqiu.subjectivequiz.state.EditorDraft(ordinaryBank.id,
+                Question(id = draftId, number = "4", prompt = prompt, answer = emptyAnswer),
+                QuestionNote(draftId, listOf(block)), dirty = true, origin = "BANK", newQuestion = true))
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity -> activity.setContent { AppTheme {
+                QuestionEditor(repo, ordinaryBank.id, existing = null, onBack = {}, onDone = {}, onImage = {})
+            } } }
+            await("记录刚做完的题"); await("把本题设为例题"); click("设为例题")
+            await("已标记为例题"); await("待保存生成")
+            assertTrue(repo.exampleBank(section.id)?.questions?.isEmpty() == true)
+            click("已标记")
+            await("把本题设为例题")
         }
     }
 
@@ -128,6 +158,10 @@ class ExampleUiTest {
                 QuestionEditor(repo, ordinaryBank.id, existing = null, onBack = {}, onDone = {}, onImage = {})
             } } }
             await("记录刚做完的题"); await("把本题设为例题"); click("设为例题")
+            await("已标记为例题"); await("待保存生成")
+            assertTrue(repo.exampleBank(section.id)?.questions?.isEmpty() == true)
+            click("保存")
+            await("已设为例题")
             val example = repo.exampleBank(section.id)?.questions?.firstOrNull()
             assertNotNull(example)
             assertEquals("记录中的题面", example!!.prompt.markdownText())

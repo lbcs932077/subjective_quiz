@@ -4,12 +4,14 @@ import java.util.UUID
 
 /** Local editor metadata. Deliberately omitted from the v11 backup codec. */
 data class KnowledgeBaseline(val knowledgeId: String, val revision: Int, val title: String,
-    val text: String, val kind: NoteBlockKind, val images: List<QuestionImage>, val needsNaming: Boolean = false, val contentBlocks: List<KnowledgeContentBlock> = emptyList()) {
-    fun matches(block: NoteBlock) = title == block.title && text == block.text && kind == block.kind && images == block.images && contentBlocks == block.contentBlocks
-    fun block(id: String) = NoteBlock(id, kind, text, images, title, knowledgeId, revision, needsNaming, contentBlocks = contentBlocks)
+    val text: String, val kind: NoteBlockKind, val images: List<QuestionImage>, val needsNaming: Boolean = false,
+    val contentBlocks: List<KnowledgeContentBlock> = emptyList(), val prerequisiteIds: List<String> = emptyList()) {
+    fun matches(block: NoteBlock) = title == block.title && text == block.text && kind == block.kind && images == block.images &&
+        contentBlocks == block.contentBlocks && prerequisiteIds == block.prerequisiteIds.distinct()
+    fun block(id: String) = NoteBlock(id, kind, text, images, title, knowledgeId, revision, needsNaming, contentBlocks = contentBlocks, prerequisiteIds = prerequisiteIds)
 }
 
-fun KnowledgeEntry.baseline() = KnowledgeBaseline(id, revision, title, markdown, kind, images, needsNaming, contentBlocks)
+fun KnowledgeEntry.baseline() = KnowledgeBaseline(id, revision, title, markdown, kind, images, needsNaming, contentBlocks, prerequisiteIds)
 fun draftKnowledgeId(questionId: String, blockId: String): String =
     UUID.nameUUIDFromBytes("knowledge:$questionId:$blockId".toByteArray(Charsets.UTF_8)).toString()
 
@@ -26,35 +28,46 @@ object KnowledgeDraftSync {
         val live = entries.associateBy { it.id }; var updated = 0; var removed = 0; var redirected = 0
         val direct = note.blocks.mapNotNull { it.knowledgeId }.filter { it in live }.toSet()
         val seen = mutableSetOf<String>()
+        fun cleanPrereqs(ids: List<String>, selfId: String?, libraryId: String?): List<String> = ids.mapNotNull { id ->
+            val resolved = resolveId(id, entries, redirects) ?: return@mapNotNull null
+            if (resolved == selfId) return@mapNotNull null
+            val ref = live[resolved] ?: return@mapNotNull null
+            if (libraryId != null && ref.libraryId != libraryId) return@mapNotNull null
+            resolved
+        }.distinct()
         val blocks = note.blocks.mapNotNull { block ->
             val original = block.knowledgeId
             if (original == null) {
-                val published = live[draftKnowledgeId(note.questionId, block.id)]
-                return@mapNotNull if (published == null) block else {
-                    if (published.baseline().matches(block) || published.needsNaming && block.title.isBlank() && published.baseline().matches(block.copy(title = published.title))) published.toBlock(block.id)
-                    else block.copy(knowledgeId = published.id, syncConflict = true)
+                val draftId = draftKnowledgeId(note.questionId, block.id)
+                val sanitized = block.copy(prerequisiteIds = cleanPrereqs(block.prerequisiteIds, draftId, block.destinationLibraryId))
+                val published = live[draftId]
+                return@mapNotNull if (published == null) sanitized else {
+                    if (published.baseline().matches(sanitized) || published.needsNaming && sanitized.title.isBlank() && published.baseline().matches(sanitized.copy(title = published.title))) published.toBlock(sanitized.id)
+                    else sanitized.copy(knowledgeId = published.id, syncConflict = true)
                 }
             }
             val targetId = resolveId(original, entries, redirects)
             val target = targetId?.let(live::get)
-            val base = block.syncBaseline ?: target?.takeIf { it.id == original && it.revision == block.knowledgeRevision }?.baseline()
-            val unchanged = base?.matches(block) == true
+            val cleanBlock = block.copy(prerequisiteIds = cleanPrereqs(block.prerequisiteIds, target?.id ?: original, target?.libraryId ?: block.destinationLibraryId))
+            val rawBase = block.syncBaseline ?: target?.takeIf { it.id == original && it.revision == block.knowledgeRevision }?.baseline()
+            val base = rawBase?.copy(prerequisiteIds = cleanPrereqs(rawBase.prerequisiteIds, target?.id ?: original, target?.libraryId ?: block.destinationLibraryId))
+            val unchanged = base?.matches(cleanBlock) == true
             if (target == null) {
                 if (unchanged) { removed++; return@mapNotNull null }
-                return@mapNotNull block.copy(syncConflict = true)
+                return@mapNotNull cleanBlock.copy(syncConflict = true)
             }
-            if (unchanged || target.baseline().matches(block)) {
+            if (unchanged || target.baseline().matches(cleanBlock)) {
                 if (original != target.id && target.id in direct || !seen.add(target.id)) { removed++; return@mapNotNull null }
                 if (original != target.id) redirected++
                 if (block != target.toBlock(block.id)) updated++
                 return@mapNotNull target.toBlock(block.id)
             }
-            // Revision-only changes (chapter/order/origin) do not overwrite authored content.
+            // Revision-only changes (chapter/order/origin or pruned prerequisites) do not overwrite authored content.
             if (base != null && original == target.id && base.copy(revision = target.revision) == target.baseline()) {
                 seen.add(target.id)
-                return@mapNotNull block.copy(knowledgeRevision = target.revision, syncBaseline = target.baseline(), syncConflict = false)
+                return@mapNotNull cleanBlock.copy(knowledgeRevision = target.revision, syncBaseline = target.baseline(), syncConflict = false)
             }
-            block.copy(syncConflict = true)
+            cleanBlock.copy(syncConflict = true)
         }
         return Result(note.copy(blocks = blocks), updated, removed, redirected)
     }

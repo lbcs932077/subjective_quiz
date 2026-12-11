@@ -105,6 +105,7 @@ internal fun KnowledgeBrowser(repo: QuizRepository, subjectId: String?, onDismis
     val context = LocalContext.current
     val parent = LocalLinkedPracticeParent.current
     var detailHistory by rememberSaveable(initialDetailId) { mutableStateOf(listOfNotNull(initialDetailId)) }
+    var detailEditing by rememberSaveable(initialDetailId) { mutableStateOf(false) }
     val entry = repo.knowledge.firstOrNull { it.id == detailHistory.lastOrNull() }
     val detailBack = remember { arrayOfNulls<() -> Unit>(1) }
     var deleting by remember { mutableStateOf(false) }
@@ -117,13 +118,14 @@ internal fun KnowledgeBrowser(repo: QuizRepository, subjectId: String?, onDismis
     linked?.let { id -> LinkedPracticeHost(repo, id) { linked = null } }
     image?.let { path -> FullImageDialog(path) { image = null } }
     if (entry != null) KnowledgeSheet(onDismissRequest = ::back) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(.92f).imePadding().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(.92f).imePadding().navigationBarsPadding()
+            .padding(horizontal = if (detailEditing) 0.dp else 16.dp, vertical = if (detailEditing) 0.dp else 6.dp)) {
             KnowledgeDetail(repo, entry, canGoBack = detailHistory.size > 1, onBack = { if(detailHistory.size>1) detailHistory=detailHistory.dropLast(1) else onDismiss() },
                 onPrerequisite = { detailHistory=detailHistory+it }, onOpenNote = { ref ->
                 runCatching { repo.openLinkedPractice(ref.bankId, ref.question.id, parent) }
                     .onSuccess { linked = it }.onFailure { android.widget.Toast.makeText(context, it.message ?: "无法打开题目", android.widget.Toast.LENGTH_LONG).show() }
             }, onDirty = { onDirtyChange?.invoke(it) }, onImage = { image = it }, onDelete = { deleting = true },
-                onBackRequest = { detailBack[0] = it })
+                onBackRequest = { detailBack[0] = it }, onEditingChange = { detailEditing = it })
         }
     }
 }
@@ -131,7 +133,7 @@ internal fun KnowledgeBrowser(repo: QuizRepository, subjectId: String?, onDismis
 @Composable
 private fun KnowledgeDetail(repo: QuizRepository, entry: KnowledgeEntry, canGoBack: Boolean = false, onBack: () -> Unit,
     onOpenNote: ((QuestionRef) -> Unit)?, onDirty: (Boolean) -> Unit, onImage: (String) -> Unit,
-    onDelete: () -> Unit, onBackRequest: ((() -> Unit) -> Unit), onPrerequisite: (String)->Unit) {
+    onDelete: () -> Unit, onBackRequest: ((() -> Unit) -> Unit), onPrerequisite: (String)->Unit, onEditingChange: (Boolean) -> Unit = {}) {
     var contentRaw by rememberSaveable(entry.id) { mutableStateOf(KnowledgeContentCodec.encode(entry.content()).toString()) }
     var baseContentRaw by rememberSaveable(entry.id) { mutableStateOf(contentRaw) }
     val content = KnowledgeContentCodec.decode(org.json.JSONArray(contentRaw))
@@ -146,6 +148,8 @@ private fun KnowledgeDetail(repo: QuizRepository, entry: KnowledgeEntry, canGoBa
     var saved by rememberSaveable(entry.id) { mutableStateOf(false) }
     var exampleId by rememberSaveable(entry.id) { mutableStateOf<String?>(null) }
     var exampleCandidate by remember { mutableStateOf<QuestionRef?>(null) }
+    var managingExample by remember { mutableStateOf<QuestionRef?>(null) }
+    var viewingExample by remember { mutableStateOf<QuestionRef?>(null) }
     val context = LocalContext.current
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
@@ -156,7 +160,7 @@ private fun KnowledgeDetail(repo: QuizRepository, entry: KnowledgeEntry, canGoBa
         baseTitle = value.title; revision = value.revision
     }
     LaunchedEffect(entry) { if (!dirty) load(entry) }
-    SideEffect { onDirty(dirty) }
+    SideEffect { onDirty(dirty); onEditingChange(editing) }
     fun save(): Boolean {
         if (!dirty) { error = ""; saved = true; return true }
         return runCatching {
@@ -183,6 +187,29 @@ private fun KnowledgeDetail(repo: QuizRepository, entry: KnowledgeEntry, canGoBa
     SideEffect { onBackRequest(::back) }
     BackHandler { back() }
     exampleId?.let { ExampleQuestionEditor(repo, it, onDismiss = { exampleId = null }) }
+    managingExample?.let { exRef ->
+        ExampleManageSheet(
+            repo = repo,
+            knowledgeTitle = entry.title,
+            exampleRef = exRef,
+            onOpenExample = { liveRef -> managingExample = null; viewingExample = liveRef },
+            onRemoveExample = { liveRef ->
+                runCatching { repo.removeExampleQuestion(liveRef.bankId, liveRef.question.id) }
+                    .onSuccess {
+                        managingExample = null
+                        android.widget.Toast.makeText(context, "已移除例题副本", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    .onFailure {
+                        android.widget.Toast.makeText(context, it.message ?: "移除例题副本失败", android.widget.Toast.LENGTH_LONG).show()
+                    }
+            },
+            onDismiss = { managingExample = null },
+            onImage = onImage
+        )
+    }
+    viewingExample?.let { exRef ->
+        ExampleQuestionViewerDialog(repo = repo, knowledgeId = entry.id, exampleRef = exRef, onDismiss = { viewingExample = null })
+    }
     exampleCandidate?.let { ref ->
         ExampleSetDialog(
             questionLabel = "${ref.bankName} · 第 ${ref.question.number.ifBlank { "—" }} 题",
@@ -258,7 +285,7 @@ private fun KnowledgeDetail(repo: QuizRepository, entry: KnowledgeEntry, canGoBa
                         KnowledgePrerequisiteLinks(repo,entry.id,onPrerequisite)
                         KnowledgeBlocksContent(content, onImage)
                     }
-                    KnowledgeQuestionSection(repo, entry, onOpenNote, onImage, ::recordExample, onSetExample = ::requestSetExample)
+                    KnowledgeQuestionSection(repo, entry, onOpenNote, onImage, ::recordExample, onSetExample = ::requestSetExample, onManageExample = { managingExample = it })
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
                     AppDestructiveTextButton(onClick = onDelete, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Default.DeleteOutline, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("删除知识点")

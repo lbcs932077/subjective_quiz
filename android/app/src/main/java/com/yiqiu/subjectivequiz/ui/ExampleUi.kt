@@ -2,26 +2,59 @@
 
 package com.yiqiu.subjectivequiz.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.BookmarkAdded
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.yiqiu.subjectivequiz.model.*
 import com.yiqiu.subjectivequiz.state.QuizRepository
 
@@ -161,7 +194,9 @@ internal fun BoundQuestionRow(
     ref: QuestionRef,
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
-    onSetExample: (() -> Unit)? = null
+    onSetExample: (() -> Unit)? = null,
+    existingExample: QuestionRef? = null,
+    onManageExample: ((QuestionRef) -> Unit)? = null
 ) {
     val scheme = MaterialTheme.colorScheme
     val clickable = if (onClick != null) {
@@ -193,7 +228,11 @@ internal fun BoundQuestionRow(
             if (!ref.question.isReady()) {
                 Text("待补全", style = MaterialTheme.typography.labelSmall, color = scheme.error)
             }
-            if (onSetExample != null) ExampleActionButton("设为例题", onSetExample, compact = true)
+            if (existingExample != null && onManageExample != null) {
+                ExampleCommittedChip(onClick = { onManageExample(existingExample) }, compact = true)
+            } else if (onSetExample != null) {
+                ExampleActionButton("设为例题", onSetExample, compact = true)
+            }
             if (onClick != null) Icon(Icons.Default.ChevronRight, null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant.copy(alpha = .7f))
         }
     }
@@ -311,6 +350,738 @@ internal fun ExampleRecordingCta(
                     color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             ExampleActionButton(actionLabel, onClick, enabled = enabled, compact = true)
+        }
+    }
+}
+
+internal sealed interface ExampleBindingState {
+    data object None : ExampleBindingState
+    data object Staged : ExampleBindingState
+    data class Committed(val ref: QuestionRef) : ExampleBindingState
+}
+
+internal data class ExampleTargetItem(
+    val blockId: String,
+    val knowledgeId: String?,
+    val title: String,
+    val state: ExampleBindingState
+)
+
+internal fun exampleReadinessHint(
+    promptBlocks: List<KnowledgeContentBlock>,
+    answerBlocks: List<KnowledgeContentBlock>
+): String {
+    val hasPrompt = QuestionContent.Blocks(promptBlocks.filterNot { it.entirelyEmpty() }).isValid()
+    val hasAnswer = QuestionContent.Blocks(answerBlocks.filterNot { it.entirelyEmpty() }).isValid()
+    return when {
+        !hasPrompt && !hasAnswer -> "题面与答案可稍后再填 · 保存题目时自动生成例题"
+        !hasPrompt -> "待补全题面 · 保存题目时自动生成例题"
+        !hasAnswer -> "待补全参考答案 · 保存题目时自动生成例题"
+        else -> "题面与答案已就绪 · 保存题目后同步生成例题"
+    }
+}
+
+/** Persistent confirmed pill rendered on bound ordinary questions already copied to an example bank. */
+@Composable
+internal fun ExampleCommittedChip(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    label: String = "已是例题",
+    compact: Boolean = true
+) {
+    val success = LocalAppAccents.current.success
+    val haptics = LocalAppHaptics.current
+    val interaction = remember { MutableInteractionSource() }
+    val shape = ExampleStyle.shape
+    Surface(
+        modifier = modifier
+            .buttonMotion(interaction, enabled = true, minHeight = if (compact) 36.dp else 44.dp)
+            .clip(shape)
+            .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button) {
+                haptics.tick()
+                onClick()
+            }
+            .testTag("example-committed-chip"),
+        shape = shape,
+        color = success.copy(alpha = .14f),
+        border = BorderStroke(1.dp, success.copy(alpha = .48f))
+    ) {
+        Row(
+            Modifier.padding(horizontal = if (compact) 10.dp else 14.dp, vertical = if (compact) 6.dp else 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(Icons.Default.CheckCircle, null, Modifier.size(if (compact) 15.dp else 17.dp), tint = success)
+            Text(label, style = MaterialTheme.typography.labelLarge, color = success, maxLines = 1, softWrap = false)
+        }
+    }
+}
+
+/**
+ * Tri-state interactive example selector card (None / Staged-until-save / Committed).
+ * Communicates live status clearly at a glance and supports incomplete question drafts during editing.
+ */
+@Composable
+internal fun ExampleStatusCard(
+    repo: QuizRepository,
+    targets: List<ExampleTargetItem>,
+    stagedMode: Boolean,
+    readinessHint: String = "保存题目时自动生成例题",
+    singleTargetMode: Boolean = false,
+    enabled: Boolean = true,
+    onPrimaryClick: () -> Unit,
+    onChipClick: ((ExampleTargetItem) -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val accents = LocalAppAccents.current
+    val amber = accents.amber
+    val success = accents.success
+    val scheme = MaterialTheme.colorScheme
+    val effects = LocalEffects.current
+    val haptics = LocalAppHaptics.current
+    val animDur = effects.duration(AppMotion.state)
+    val colorSpec = if (animDur == 0) snap<Color>() else tween(animDur)
+
+    val committed = targets.filter { it.state is ExampleBindingState.Committed }
+    val staged = targets.filter { it.state is ExampleBindingState.Staged }
+    val activeTargets = committed + staged
+    val modeKey = when {
+        staged.isNotEmpty() -> "STAGED"
+        committed.isNotEmpty() -> "COMMITTED"
+        else -> "NONE"
+    }
+
+    val startBg by animateColorAsState(
+        when (modeKey) {
+            "STAGED" -> amber.copy(alpha = .18f)
+            "COMMITTED" -> lerp(amber, success, .55f).copy(alpha = .14f)
+            else -> amber.copy(alpha = if (enabled) .07f else .035f)
+        }, colorSpec, label = "例题卡片底色"
+    )
+    val endBg by animateColorAsState(
+        when (modeKey) {
+            "STAGED" -> lerp(scheme.surfaceContainerLow, amber, .06f).copy(alpha = .94f)
+            "COMMITTED" -> lerp(scheme.surfaceContainerLow, success, .045f).copy(alpha = .94f)
+            else -> scheme.surfaceContainerLow.copy(alpha = .86f)
+        }, colorSpec, label = "例题卡片尾色"
+    )
+    val borderColor by animateColorAsState(
+        when (modeKey) {
+            "STAGED" -> amber.copy(alpha = .66f)
+            "COMMITTED" -> success.copy(alpha = .50f)
+            else -> amber.copy(alpha = if (enabled) .30f else .15f)
+        }, colorSpec, label = "例题卡片描边"
+    )
+    val leadColor by animateColorAsState(
+        if (modeKey == "COMMITTED") success else amber,
+        colorSpec, label = "例题卡片主色"
+    )
+    val iconScale by animateFloatAsState(
+        if (modeKey == "NONE") 1f else 1.06f,
+        if (animDur == 0) snap() else AppMotion.bounceSpring,
+        label = "例题图标弹性"
+    )
+
+    val single = if (singleTargetMode || targets.size == 1) targets.firstOrNull() else null
+    val headline: String
+    val pillLabel: String?
+    val pillColor: Color
+    val supporting: String
+    val actionLabel: String
+
+    when {
+        targets.isEmpty() -> {
+            headline = "把本题设为例题"
+            pillLabel = null
+            pillColor = amber
+            supporting = if (stagedMode) "先选知识点，无需等题面答案填完" else "从知识库选择要关联的知识点"
+            actionLabel = "选择知识点"
+        }
+        single != null -> when (val s = single.state) {
+            ExampleBindingState.None -> {
+                headline = "把本题设为例题"
+                pillLabel = null
+                pillColor = amber
+                supporting = if (stagedMode) "随时可先标记，保存题目后自动入库" else "复制题面与答案到该知识点的例题库"
+                actionLabel = "设为例题"
+            }
+            ExampleBindingState.Staged -> {
+                headline = "已标记为例题"
+                pillLabel = "待保存生成"
+                pillColor = amber
+                supporting = "$readinessHint · 再点取消"
+                actionLabel = "已标记"
+            }
+            is ExampleBindingState.Committed -> {
+                headline = "已设为例题"
+                pillLabel = "已收录"
+                pillColor = success
+                val bankLabel = repo.bankListName(s.ref.bankId).ifBlank { s.ref.bankName }
+                supporting = "已收录于「$bankLabel / 例题」· 第 ${s.ref.question.number.ifBlank { "—" }} 题"
+                actionLabel = "管理"
+            }
+        }
+        committed.isEmpty() && staged.isEmpty() -> {
+            headline = "把本题设为例题"
+            pillLabel = null
+            pillColor = amber
+            supporting = if (stagedMode) "可多选预标记，保存题目后生成" else "选择一个或多个知识点作为例题"
+            actionLabel = "选择知识点"
+        }
+        staged.isNotEmpty() && committed.isEmpty() -> {
+            headline = "已标记 ${staged.size} 个知识点"
+            pillLabel = "待保存生成"
+            pillColor = amber
+            supporting = readinessHint
+            actionLabel = "管理"
+        }
+        committed.isNotEmpty() && staged.isEmpty() -> {
+            headline = "已设为 ${committed.size} 个知识点例题"
+            pillLabel = "已收录"
+            pillColor = success
+            supporting = "点击标签或管理可查看、编辑或移除副本"
+            actionLabel = "管理"
+        }
+        else -> {
+            headline = "例题已设置"
+            pillLabel = "${committed.size} 已收录 · ${staged.size} 待生成"
+            pillColor = amber
+            supporting = readinessHint
+            actionLabel = "管理"
+        }
+    }
+
+    val shape = RoundedCornerShape(22.dp)
+    val stripeBrush = Brush.verticalGradient(
+        when (modeKey) {
+            "COMMITTED" -> listOf(success, amber.copy(alpha = .55f))
+            "STAGED" -> listOf(amber, lerp(amber, scheme.primary, .25f))
+            else -> listOf(amber.copy(alpha = .62f), amber.copy(alpha = .20f))
+        }
+    )
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (animDur == 0) Modifier else Modifier.animateContentSize(spring(dampingRatio = .78f, stiffness = 540f)))
+            .testTag("example-status-card:$modeKey"),
+        shape = shape,
+        color = Color.Transparent,
+        border = BorderStroke(if (modeKey == "NONE") 1.dp else 1.35.dp, borderColor)
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(Brush.linearGradient(listOf(startBg, endBg)), shape)
+                .drawBehind {
+                    drawRect(brush = stripeBrush, size = Size(4.dp.toPx(), size.height))
+                }
+                .clickable(enabled = enabled, role = Role.Button) {
+                    if (stagedMode && single != null && single.state !is ExampleBindingState.Committed) {
+                        haptics.toggle(single.state is ExampleBindingState.None)
+                    } else {
+                        haptics.tick()
+                    }
+                    onPrimaryClick()
+                }
+                .padding(start = 16.dp, end = 13.dp, top = 12.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)
+        ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        Modifier
+                            .size(38.dp)
+                            .graphicsLayer { scaleX = iconScale; scaleY = iconScale }
+                            .background(leadColor.copy(alpha = if (modeKey == "NONE") .15f else .22f), RoundedCornerShape(12.dp))
+                            .border(.75.dp, leadColor.copy(alpha = .32f), RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AnimatedContent(
+                            targetState = modeKey,
+                            transitionSpec = {
+                                if (animDur == 0) fadeIn(snap()) togetherWith fadeOut(snap())
+                                else (fadeIn(tween(180)) + scaleIn(initialScale = .78f, animationSpec = AppMotion.bounceSpring)) togetherWith fadeOut(tween(110))
+                            },
+                            label = "例题状态图标"
+                        ) { state ->
+                            Icon(
+                                imageVector = when (state) {
+                                    "STAGED" -> Icons.Default.BookmarkAdded
+                                    "COMMITTED" -> Icons.Default.CheckCircle
+                                    else -> Icons.Default.Lightbulb
+                                },
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                                tint = leadColor
+                            )
+                        }
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                headline,
+                                modifier = Modifier.align(Alignment.CenterVertically),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (pillLabel != null) {
+                                Surface(
+                                    modifier = Modifier.align(Alignment.CenterVertically),
+                                    shape = AppButtonStyle.pillShape,
+                                    color = pillColor.copy(alpha = .17f),
+                                    border = BorderStroke(.65.dp, pillColor.copy(alpha = .36f))
+                                ) {
+                                    Row(
+                                        Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(
+                                            if (modeKey == "COMMITTED") Icons.Default.CheckCircle else Icons.Default.Schedule,
+                                            null,
+                                            Modifier.size(11.dp),
+                                            tint = pillColor
+                                        )
+                                        Text(
+                                            pillLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = pillColor,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Text(
+                            supporting,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    when {
+                        single != null && single.state is ExampleBindingState.Staged -> {
+                            val fg = if (amber.luminance() > .54f) Color(0xFF1F160A) else Color.White
+                            Surface(
+                                shape = ExampleStyle.shape,
+                                color = amber
+                            ) {
+                                Row(
+                                    Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.Default.BookmarkAdded, null, Modifier.size(15.dp), tint = fg)
+                                    Text(actionLabel, style = MaterialTheme.typography.labelMedium, color = fg, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                }
+                            }
+                        }
+                        modeKey == "COMMITTED" && (single != null || targets.size > 1) -> {
+                            Surface(
+                                shape = ExampleStyle.shape,
+                                color = success.copy(alpha = .14f),
+                                border = BorderStroke(1.dp, success.copy(alpha = .48f))
+                            ) {
+                                Row(
+                                    Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.Default.Tune, null, Modifier.size(15.dp), tint = success)
+                                    Text(actionLabel, style = MaterialTheme.typography.labelMedium, color = success, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                }
+                            }
+                        }
+                        targets.size > 1 && staged.isNotEmpty() -> {
+                            Surface(
+                                shape = ExampleStyle.shape,
+                                color = amber.copy(alpha = .18f),
+                                border = BorderStroke(1.dp, amber.copy(alpha = .50f))
+                            ) {
+                                Row(
+                                    Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.Default.Tune, null, Modifier.size(15.dp), tint = amber)
+                                    Text(actionLabel, style = MaterialTheme.typography.labelMedium, color = amber, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                }
+                            }
+                        }
+                        else -> {
+                            ExampleActionButton(
+                                label = actionLabel,
+                                onClick = onPrimaryClick,
+                                enabled = enabled,
+                                compact = true
+                            )
+                        }
+                    }
+                }
+
+                if (!singleTargetMode && targets.size > 1 && activeTargets.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        activeTargets.forEach { item ->
+                            val isCommitted = item.state is ExampleBindingState.Committed
+                            val chipTone = if (isCommitted) success else amber
+                            Surface(
+                                modifier = Modifier
+                                    .clip(AppButtonStyle.pillShape)
+                                    .clickable(enabled = enabled, role = Role.Button) {
+                                        haptics.tick()
+                                        onChipClick?.invoke(item) ?: onPrimaryClick()
+                                    },
+                                shape = AppButtonStyle.pillShape,
+                                color = scheme.surface.copy(alpha = .88f),
+                                border = BorderStroke(.85.dp, chipTone.copy(alpha = .45f))
+                            ) {
+                                Row(
+                                    Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        if (isCommitted) Icons.Default.CheckCircle else Icons.Default.BookmarkAdded,
+                                        null,
+                                        Modifier.size(13.dp),
+                                        tint = chipTone
+                                    )
+                                    Text(
+                                        item.title,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = scheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.widthIn(max = 160.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+        }
+    }
+}
+
+/** Bottom sheet for multi-knowledge example selection and direct access to committed example management. */
+@Composable
+internal fun ExampleTargetsSheet(
+    repo: QuizRepository,
+    targets: List<ExampleTargetItem>,
+    stagedMode: Boolean,
+    readinessHint: String,
+    onToggleTarget: (ExampleTargetItem) -> Unit,
+    onManageCommitted: (ExampleTargetItem, QuestionRef) -> Unit,
+    onDismiss: () -> Unit,
+    onPickFromLibrary: (() -> Unit)? = null
+) {
+    val amber = LocalAppAccents.current.amber
+    val success = LocalAppAccents.current.success
+    val scheme = MaterialTheme.colorScheme
+    val haptics = LocalAppHaptics.current
+    KnowledgeSheet(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    Modifier.size(38.dp).background(amber.copy(alpha = .16f), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.Lightbulb, null, Modifier.size(20.dp), tint = amber)
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("管理本题例题", style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        if (stagedMode) readinessHint else "选择知识点立即复制为例题，已收录项可查看或移除",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant
+                    )
+                }
+            }
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                targets.forEach { item ->
+                    val state = item.state
+                    val rowBg = when (state) {
+                        ExampleBindingState.None -> scheme.surface
+                        ExampleBindingState.Staged -> amber.copy(alpha = .13f)
+                        is ExampleBindingState.Committed -> success.copy(alpha = .11f)
+                    }
+                    val rowBorder = when (state) {
+                        ExampleBindingState.None -> scheme.outlineVariant.copy(alpha = .55f)
+                        ExampleBindingState.Staged -> amber.copy(alpha = .55f)
+                        is ExampleBindingState.Committed -> success.copy(alpha = .46f)
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable(role = Role.Button) {
+                                when (state) {
+                                    is ExampleBindingState.Committed -> { haptics.tick(); onManageCommitted(item, state.ref) }
+                                    ExampleBindingState.Staged -> { haptics.toggle(false); onToggleTarget(item) }
+                                    ExampleBindingState.None -> { haptics.toggle(true); onToggleTarget(item) }
+                                }
+                            },
+                        shape = RoundedCornerShape(16.dp),
+                        color = rowBg,
+                        border = BorderStroke(1.dp, rowBorder)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = when (state) {
+                                    ExampleBindingState.None -> Icons.Default.Lightbulb
+                                    ExampleBindingState.Staged -> Icons.Default.BookmarkAdded
+                                    is ExampleBindingState.Committed -> Icons.Default.CheckCircle
+                                },
+                                contentDescription = null,
+                                modifier = Modifier.size(19.dp),
+                                tint = when (state) {
+                                    ExampleBindingState.None -> scheme.onSurfaceVariant
+                                    ExampleBindingState.Staged -> amber
+                                    is ExampleBindingState.Committed -> success
+                                }
+                            )
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    when (state) {
+                                        ExampleBindingState.None -> if (item.knowledgeId == null) "待随题保存的知识点 · 点此标记" else "未设为该知识点的例题"
+                                        ExampleBindingState.Staged -> "已标记 · 保存题目后自动生成"
+                                        is ExampleBindingState.Committed -> "${repo.bankListName(state.ref.bankId).ifBlank { state.ref.bankName }} / 例题 · 第 ${state.ref.question.number.ifBlank { "—" }} 题"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = scheme.onSurfaceVariant
+                                )
+                            }
+                            when (state) {
+                                ExampleBindingState.None -> Surface(
+                                    shape = AppButtonStyle.pillShape,
+                                    color = amber.copy(alpha = .12f),
+                                    border = BorderStroke(.8.dp, amber.copy(alpha = .38f))
+                                ) {
+                                    Text(
+                                        if (stagedMode) "标记" else "设为例题",
+                                        Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = amber
+                                    )
+                                }
+                                ExampleBindingState.Staged -> {
+                                    val fg = if (amber.luminance() > .54f) Color(0xFF1F160A) else Color.White
+                                    Surface(shape = AppButtonStyle.pillShape, color = amber) {
+                                        Text(
+                                            "已标记",
+                                            Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = fg,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                                is ExampleBindingState.Committed -> Surface(
+                                    shape = AppButtonStyle.pillShape,
+                                    color = success.copy(alpha = .14f),
+                                    border = BorderStroke(.85.dp, success.copy(alpha = .45f))
+                                ) {
+                                    Row(
+                                        Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text("管理", style = MaterialTheme.typography.labelMedium, color = success, fontWeight = FontWeight.SemiBold)
+                                        Icon(Icons.Default.ChevronRight, null, Modifier.size(14.dp), tint = success)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (onPickFromLibrary != null) {
+                AppTonalButton(
+                    onClick = onPickFromLibrary,
+                    shape = AppButtonStyle.pillShape,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.Add, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("从知识库添加更多知识点")
+                }
+            }
+            AppButton(onClick = onDismiss, shape = AppButtonStyle.pillShape, modifier = Modifier.fillMaxWidth()) {
+                Text("完成")
+            }
+            Spacer(Modifier.height(4.dp))
+        }
+    }
+}
+
+/** Lightweight sheet shown when tapping a committed example: inspect/edit it or confirm removal. */
+@Composable
+internal fun ExampleManageSheet(
+    repo: QuizRepository,
+    knowledgeTitle: String,
+    exampleRef: QuestionRef,
+    onOpenExample: (QuestionRef) -> Unit,
+    onRemoveExample: (QuestionRef) -> Unit,
+    onDismiss: () -> Unit,
+    onImage: (String) -> Unit
+) {
+    val liveRef = repo.liveQuestion(exampleRef.bankId, exampleRef.question.id)
+    if (liveRef == null) {
+        LaunchedEffect(Unit) { onDismiss() }
+        return
+    }
+    var confirmRemove by remember { mutableStateOf(false) }
+    val amber = LocalAppAccents.current.amber
+    val success = LocalAppAccents.current.success
+    val scheme = MaterialTheme.colorScheme
+    val sectionLabel = repo.bankListName(liveRef.bankId).ifBlank { liveRef.bankName }
+    val pathLabel = repo.bankPath(liveRef.bankId).ifBlank { sectionLabel }
+    val numLabel = liveRef.question.number.ifBlank { "—" }
+
+    if (confirmRemove) {
+        ComfortAlertDialog(
+            onDismissRequest = { confirmRemove = false },
+            icon = { Icon(Icons.Default.DeleteOutline, null, Modifier.size(26.dp), tint = scheme.error) },
+            title = { Text("移除这条例题副本？") },
+            text = { Text("仅删除「$sectionLabel / 例题」中的第 $numLabel 题副本。\n原题和知识点的关联关系都会完整保留。") },
+            confirmButton = {
+                AppDestructiveButton(onClick = { confirmRemove = false; onRemoveExample(liveRef) }) { Text("确认移除") }
+            },
+            dismissButton = {
+                AppTextButton(onClick = { confirmRemove = false }) { Text("取消") }
+            }
+        )
+    }
+
+    KnowledgeSheet(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(13.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                Box(
+                    Modifier.size(40.dp).background(success.copy(alpha = .16f), RoundedCornerShape(13.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.CheckCircle, null, Modifier.size(22.dp), tint = success)
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ExampleBadge(label = "已收录例题")
+                        Text("第 $numLabel 题", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+                    }
+                    MarkdownTitle(knowledgeTitle.ifBlank { "当前知识点" }, style = MaterialTheme.typography.titleMedium, compact = true)
+                    Text(
+                        "$pathLabel / 例题",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Surface(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 190.dp),
+                shape = RoundedCornerShape(18.dp),
+                color = amber.copy(alpha = .065f),
+                border = BorderStroke(.85.dp, amber.copy(alpha = .26f))
+            ) {
+                Box(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(14.dp)) {
+                    QuestionPreviewView(liveRef.question.prompt, onImage)
+                }
+            }
+            AppButton(
+                onClick = { onOpenExample(liveRef) },
+                shape = AppButtonStyle.pillShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = amber,
+                    contentColor = if (amber.luminance() > .54f) Color(0xFF1F160A) else Color.White
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Default.Visibility, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("查看 / 编辑例题")
+            }
+            AppDestructiveTextButton(
+                onClick = { confirmRemove = true },
+                shape = AppButtonStyle.pillShape,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Default.DeleteOutline, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("移除例题副本")
+            }
+            Spacer(Modifier.height(4.dp))
+        }
+    }
+}
+
+/** Opens an existing example copy full-screen in viewing mode (with one-tap edit toggle). */
+@Composable
+internal fun ExampleQuestionViewerDialog(
+    repo: QuizRepository,
+    knowledgeId: String,
+    exampleRef: QuestionRef,
+    onDismiss: () -> Unit
+) {
+    val live = repo.liveQuestion(exampleRef.bankId, exampleRef.question.id)
+    if (live == null) {
+        LaunchedEffect(Unit) { onDismiss() }
+        return
+    }
+    var image by remember { mutableStateOf<String?>(null) }
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        SheetWindowEffect(MaterialTheme.colorScheme.background, fillWindow = true)
+        GlassScene(Modifier.fillMaxSize(), background = repo.profileBackground) {
+            QuestionEditor(
+                repo = repo,
+                bankId = live.bankId,
+                existing = live.question,
+                onBack = onDismiss,
+                onDone = onDismiss,
+                onImage = { image = it },
+                origin = "BANK",
+                exampleKnowledgeId = knowledgeId,
+                protectedKnowledgeIds = setOf(knowledgeId),
+                draftOrigin = "EXAMPLE_VIEW:${live.question.id}"
+            )
+            image?.let { path -> FullImageDialog(path) { image = null } }
         }
     }
 }

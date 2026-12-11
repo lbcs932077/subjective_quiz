@@ -54,8 +54,9 @@ internal fun KnowledgeWorkflow(repo:QuizRepository,libraryId:String?,sectionId:S
     var browsingLibrary by rememberSaveable { mutableStateOf(false) }
     var exampleKnowledgeId by rememberSaveable { mutableStateOf<String?>(null) }
     var error by rememberSaveable { mutableStateOf("") }
-    var savedFeedback by rememberSaveable { mutableStateOf(false) }
+    var feedback by remember { mutableStateOf<FeedbackMessage?>(null) }
     var exitingToTab by rememberSaveable {mutableStateOf(false)}
+    val haptics = LocalAppHaptics.current
     val exitAll=remember {arrayOfNulls<()->Unit>(1)}
     val registerExit=LocalRecordingExit.current;val cancelExit=LocalCancelRecordingExit.current
     val exitToken=remember {Any()}
@@ -63,11 +64,11 @@ internal fun KnowledgeWorkflow(repo:QuizRepository,libraryId:String?,sectionId:S
     var retryAction by rememberSaveable { mutableStateOf<KnowledgeSaveAction?>(null) }
     val checkpoint=remember { arrayOfNulls<()->Unit>(1) }
     val focus=LocalFocusManager.current; val keyboard=LocalSoftwareKeyboardController.current
-    fun refresh() { revision++; error="";retryAction=null;savedFeedback=false; focus.clearFocus(force=true); keyboard?.hide() }
+    fun refresh() { revision++; error="";retryAction=null;feedback=null; focus.clearFocus(force=true); keyboard?.hide() }
     fun finish() { if(store.deactivate()) onDismiss() else error="输入保存失败，请重试" }
     fun update(value:KnowledgeEditorDraft) {
         val durable=store.write(value.copy(updatedAt=System.currentTimeMillis()))
-        revision++; savedFeedback=false
+        revision++; feedback=null
         if(!durable) error="输入保存失败，请勿退出"
     }
     fun save(action:KnowledgeSaveAction):Boolean = try {
@@ -79,10 +80,15 @@ internal fun KnowledgeWorkflow(repo:QuizRepository,libraryId:String?,sectionId:S
         require(blocks.flatMap {it.images}.all {java.io.File(it.localPath).isFile && (it.originalPath==null || java.io.File(it.originalPath).isFile)}) {"图片文件缺失，请重新选择"}
         val entry=repo.commitKnowledgeDraft(id,action)
         if(action==KnowledgeSaveAction.NEXT && boundaryWasCurrent) boundaryId=store.stack().last()
-        onSaved(entry); refresh(); savedFeedback=true
+        onSaved(entry); refresh(); haptics.confirm()
+        feedback = FeedbackMessage(
+            text = "已保存「${entry.title}」",
+            tone = FeedbackTone.SUCCESS,
+            detail = if (action == KnowledgeSaveAction.NEXT) "已入库，现在可继续录下一条并引用为前置" else null
+        )
         if(action==KnowledgeSaveAction.RETURN && store.stack().isEmpty()) finish()
         true
-    } catch(failure:Exception) { error=failure.message ?: "保存失败，输入已保留";retryAction=action; false }
+    } catch(failure:Exception) { haptics.reject(); error=failure.message ?: "保存失败，输入已保留";retryAction=action; false }
     fun back() {
         checkpoint[0]?.invoke()
         val draft=store.stack().lastOrNull()?.let(store::read) ?: return onDismiss()
@@ -139,8 +145,21 @@ internal fun KnowledgeWorkflow(repo:QuizRepository,libraryId:String?,sectionId:S
             KnowledgeDirectory(repo, initialLibraryId=parent.libraryId, subjectId=repo.knowledgeLibraries.firstOrNull { it.id==parent.libraryId }?.subjectId,
                 onDismiss={selectingExisting=null},onAdd={ entries ->
                     val ids=(parent.prerequisiteIds+entries.map { it.id }).distinct()
-                    require(ids.all { KnowledgePrerequisites.canLink(repo.knowledge,parent.id,parent.libraryId,ids,it) }) { "不能关联这些前置知识" }
-                    update(parent.copy(prerequisiteIds=ids));selectingExisting=null
+                    if (ids.all { KnowledgePrerequisites.canLink(repo.knowledge,parent.id,parent.libraryId,ids,it) }) {
+                        val addedCount = ids.size - parent.prerequisiteIds.size
+                        update(parent.copy(prerequisiteIds=ids)); selectingExisting=null
+                        if (addedCount > 0) {
+                            haptics.confirm()
+                            feedback = FeedbackMessage(
+                                text = if (addedCount == 1) "已关联「${entries.last().title}」" else "已关联 $addedCount 条前置",
+                                tone = FeedbackTone.INFO
+                            )
+                        }
+                    } else {
+                        haptics.reject()
+                        error = "所选知识点会形成循环依赖，无法关联"
+                        selectingExisting = null
+                    }
                 },selectedIds=parent.prerequisiteIds.toSet(),excludedKnowledgeIds=excluded,allowRecording=false)
         }
         return
@@ -198,28 +217,43 @@ internal fun KnowledgeWorkflow(repo:QuizRepository,libraryId:String?,sectionId:S
                                 Text(repo.knowledgeSections.first {it.id==draft.sectionId}.name,Modifier.padding(horizontal=12.dp,vertical=6.dp),style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                        if(editing)FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                            AppTonalButton(onClick={ openChild(KnowledgeEditorDraft(libraryId=draft.libraryId,origin=draft.origin,parentKnowledgeId=draft.id)) }, shape=AppButtonStyle.compactShape, contentPadding=AppButtonStyle.compactPadding) {Text("录入前置知识点")}
-                            AppOutlinedButton(onClick={checkpointView();selectingExisting=draft.id}, shape=AppButtonStyle.compactShape, contentPadding=AppButtonStyle.compactPadding){Text("选择已有")}
-                            AppTextButton(onClick={checkpointView();merging=true}){Text("合并旧知识到本条")}
-                        }
-                        draft.prerequisiteIds.forEach { id -> repo.knowledge.firstOrNull { it.id==id }?.let { entry ->
-                            Surface(shape=androidx.compose.foundation.shape.RoundedCornerShape(14.dp),color=MaterialTheme.colorScheme.surfaceContainerLow,modifier=Modifier.fillMaxWidth()) {
-                                Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=2.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
-                                    AppTextButton(onClick={openEntry(id)},modifier=Modifier.weight(1f)) {MarkdownTitle(entry.title,onClick={openEntry(id)},compact=true,identity=entry.id)}
-                                    if(editing)AppDestructiveTextButton(onClick={update(draft.copy(prerequisiteIds=draft.prerequisiteIds-id))}){Text("解除关联")}
+                        FeedbackBanner(message = feedback, onDismiss = { feedback = null })
+                        val pendingChildren = store.children(draft.id).filter { it.id !in draft.prerequisiteIds }
+                        PrerequisiteSectionCard(
+                            repo = repo,
+                            prerequisiteIds = draft.prerequisiteIds,
+                            onOpen = { id -> openEntry(id) },
+                            onPickExisting = {
+                                if (!editing) editing = true
+                                checkpointView()
+                                selectingExisting = draft.id
+                            },
+                            onCreateNew = {
+                                if (!editing) editing = true
+                                openChild(KnowledgeEditorDraft(libraryId = draft.libraryId, origin = draft.origin, parentKnowledgeId = draft.id))
+                            },
+                            onRemove = { id ->
+                                if (!editing) editing = true
+                                update(draft.copy(prerequisiteIds = draft.prerequisiteIds - id))
+                            },
+                            pendingCount = pendingChildren.size,
+                            pendingContent = {
+                                pendingChildren.forEach { child ->
+                                    PendingPrerequisiteRow(
+                                        title = child.title,
+                                        onOpen = { openChild(child) },
+                                        onRemove = if (editing) ({ if (store.discard(child.id)) refresh() }) else null
+                                    )
                                 }
                             }
-                        } }
-                        store.children(draft.id).filter { it.id !in draft.prerequisiteIds }.forEach { child ->
-                            Surface(shape=androidx.compose.foundation.shape.RoundedCornerShape(14.dp),color=LocalAppAccents.current.amber.copy(alpha=.10f),modifier=Modifier.fillMaxWidth()) {
-                                Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=2.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
-                                    AppTextButton(onClick={openChild(child)},modifier=Modifier.weight(1f)){Text("${child.title.ifBlank { "未命名前置知识" }}（未完成）")}
-                                    if(editing)AppDestructiveTextButton(onClick={ if(store.discard(child.id))refresh() }){Text("移除未完成项")}
-                                }
+                        )
+                        if(editing) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            AppTextButton(onClick={checkpointView();merging=true}, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+                                Icon(Icons.Default.MergeType, null, Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("合并旧知识到本条")
                             }
                         }
-                        if(savedFeedback) Text("已保存",color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelMedium)
                         if(editing)KnowledgeTitleEditor(draft.title,{update(draft.copy(title=it))},isError=error.isNotBlank() && draft.title.isBlank())
                         val editorScope=if(draft.baseRevision!=null) "knowledge:${draft.id}" else "knowledge-draft:${draft.id}"
                         if(editing)KnowledgeBlocksEditor(draft.contentBlocks.ifEmpty { listOf(KnowledgeContentBlock("legacy",draft.kind,draft.text,draft.images)) },{ blocks ->

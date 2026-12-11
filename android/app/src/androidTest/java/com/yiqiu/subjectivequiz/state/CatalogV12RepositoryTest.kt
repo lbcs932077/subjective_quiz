@@ -318,8 +318,8 @@ class CatalogV12RepositoryTest {
     @Test fun failedCorrectCommitDoesNotRemoveWrongUntilRetrySucceeds() {
         val b = bank(); repo.startPractice(setOf(b.id), 1, false); answer(false)
         repo.startPractice(setOf(b.id), 1, false, SessionSource.WRONG_BOOK)
-        val (failing, prefs) = failingRepo(); failing.revealPractice(); failing.gradePractice(true)
-        prefs.failNextCommit = true
+        val (failing, _) = failingRepo(); failing.revealPractice(); failing.gradePractice(true)
+        failing.dbStore.failNextCommitForTest = true
         assertFalse(failing.movePractice(1)); assertEquals(1, failing.wrongBook.size)
         assertEquals(1, QuizRepository(context).wrongBook.size)
         assertTrue(failing.movePractice(1)); assertTrue(failing.wrongBook.isEmpty())
@@ -393,9 +393,9 @@ class CatalogV12RepositoryTest {
     }
     @Test fun failedDirectoryCommitDoesNotMutateVisibleCatalog() {
         val (_, section) = base()
-        val (failing, prefs) = failingRepo()
+        val (failing, _) = failingRepo()
         val before = failing.knowledgeSections.toList()
-        prefs.failNextCommit = true
+        failing.dbStore.failNextCommitForTest = true
         assertTrue(runCatching { failing.updateSection(section.copy(title = "未保存")) }.isFailure)
         assertEquals(before, failing.knowledgeSections.toList())
         assertEquals(before, QuizRepository(context).knowledgeSections.toList())
@@ -457,12 +457,12 @@ class CatalogV12RepositoryTest {
     @Test fun failedCompositeUpdatesAndDeletionKeepVisibleAndSavedCatalog() {
         val a = repo.createBasicSubject("数学"); val b = repo.createBasicSubject("物理")
         val composite = repo.createCompositeSubject("综合", listOf(a.id, b.id))
-        val (failing, prefs) = failingRepo()
+        val (failing, _) = failingRepo()
         val before = failing.compositeSubjects.toList()
-        prefs.failNextCommit = true
+        failing.dbStore.failNextCommitForTest = true
         assertTrue(runCatching { failing.updateCompositeSubject(composite.id, "未保存名称", listOf(a.id)) }.isFailure)
         assertEquals(before, failing.compositeSubjects.toList()); assertEquals(before, QuizRepository(context).compositeSubjects.toList())
-        prefs.failNextCommit = true
+        failing.dbStore.failNextCommitForTest = true
         assertTrue(runCatching { failing.deleteSubject(composite.id) }.isFailure)
         assertEquals(before, failing.compositeSubjects.toList()); assertEquals(before, QuizRepository(context).compositeSubjects.toList())
     }

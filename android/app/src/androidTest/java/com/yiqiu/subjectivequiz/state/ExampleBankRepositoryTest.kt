@@ -152,4 +152,52 @@ class ExampleBankRepositoryTest {
         assertTrue(repo.knowledgeTags(example.id).map { it.id }.containsAll(listOf(knowledge.id, other.id)))
         assertTrue(repo.isExampleBank(repo.knowledgeReferences(knowledge.id).first().bankId))
     }
+
+    @Test fun saveQuestionWithNoteAndExamplesCommitsAtomicallyWithSequentialNumbersAndRemoval() {
+        val first = repo.createKnowledge(section.libraryId, "单调性", "单调性正文", sectionId = section.id)
+        val regularBank = repo.createBank("同步练习", subject.id, chapter.id, section.id)
+        val firstBlock = first.toBlock("blk-1")
+        val secondBlock = NoteBlock(
+            id = "blk-2",
+            kind = NoteBlockKind.MARKDOWN,
+            title = "奇偶性",
+            text = "奇偶性正文",
+            destinationLibraryId = section.libraryId,
+            destinationSectionId = section.id
+        )
+        val q = Question(
+            number = "7",
+            prompt = QuestionContent.Blocks(listOf(KnowledgeContentBlock(text = "综合题面"))),
+            answer = QuestionContent.Blocks(listOf(KnowledgeContentBlock(text = "综合答案")))
+        )
+        val result = repo.saveQuestionWithNoteAndExamples(
+            bankId = regularBank.id,
+            question = q,
+            note = QuestionNote(q.id, listOf(firstBlock, secondBlock)),
+            exampleBlockIds = setOf("blk-1", "blk-2"),
+            requireTitles = true
+        )
+        assertEquals(2, result.createdExamples)
+        assertEquals(0, result.alreadyExampleCount)
+        val exampleQuestions = repo.exampleBank(section.id)!!.questions
+        assertEquals(listOf("1", "2"), exampleQuestions.map { it.number })
+
+        val foundViaMarkdown = repo.findExampleQuestion(first.id, QuestionContent.Markdown("综合题面"), QuestionContent.Markdown("综合答案"))
+        assertNotNull(foundViaMarkdown)
+
+        val repeat = repo.saveQuestionWithNoteAndExamples(
+            bankId = regularBank.id,
+            question = q,
+            note = repo.noteFor(q.id),
+            exampleBlockIds = setOf(repo.noteFor(q.id).blocks.first().id),
+            requireTitles = true
+        )
+        assertEquals(0, repeat.createdExamples)
+        assertEquals(1, repeat.alreadyExampleCount)
+
+        repo.removeExampleQuestion(foundViaMarkdown!!.bankId, foundViaMarkdown.question.id)
+        assertNull(repo.findExampleQuestion(first.id, q.prompt, q.answer))
+        assertEquals(1, repo.banks.first { it.id == regularBank.id }.questions.size)
+        assertEquals(2, repo.noteFor(q.id).blocks.size)
+    }
 }

@@ -33,6 +33,11 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
 
+data class QuestionSaveWithExamplesResult(
+    val createdExamples: Int = 0,
+    val alreadyExampleCount: Int = 0
+)
+
 class QuizRepository(private val context: Context, private val today: () -> java.time.LocalDate = { java.time.LocalDate.now() }) {
     internal val appContext: Context get() = context
     internal val todayProvider: () -> java.time.LocalDate get() = today
@@ -137,6 +142,23 @@ class QuizRepository(private val context: Context, private val today: () -> java
         commitCatalog(sections = knowledgeSections.toList(), nextBanks = banks.toList() + bank)
         return bank
     }
+    /** Finds an existing semantic example copy bound to [knowledgeId], if present. */
+    fun findExampleQuestion(knowledgeId: String, prompt: QuestionContent, answer: QuestionContent): QuestionRef? {
+        if (!prompt.isValid() || !answer.isValid()) return null
+        val resolvedId = resolveKnowledgeId(knowledgeId) ?: return null
+        val entry = knowledge.firstOrNull { it.id == resolvedId } ?: return null
+        val bank = exampleBank(entry.sectionId) ?: return null
+        val match = bank.questions.firstOrNull { q ->
+            q.prompt.semanticEquals(prompt) && q.answer.semanticEquals(answer) &&
+                noteFor(q.id).blocks.any { it.knowledgeId?.let(::resolveKnowledgeId) == resolvedId }
+        } ?: return null
+        return QuestionRef(bank.id, bank.name, match)
+    }
+    /** Removes a generated example copy from its section example bank while preserving ordinary questions. */
+    fun removeExampleQuestion(bankId: String, questionId: String) {
+        require(isExampleBank(bankId)) { "只能移除例题题库中的例题副本" }
+        deleteQuestion(bankId, questionId)
+    }
     /**
      * Copies a question into the knowledge's section example bank and binds the copy to that
      * knowledge. Returns the new example, or null when the same content is already an example
@@ -151,10 +173,7 @@ class QuizRepository(private val context: Context, private val today: () -> java
         require(blocks.none { it.kind == NoteBlockKind.MARKDOWN && com.yiqiu.subjectivequiz.ui.MathMarkdown.containsForbiddenImage(it.text) }) { "Markdown 不允许图片语法，请添加图片块" }
         require(blocks.flatMap { it.images }.all { File(it.localPath).isFile && it.originalPath?.let { path -> File(path).isFile } != false }) { "图片文件缺失，请重新选择图片" }
         val bank = ensureExampleBank(sectionId)
-        val duplicate = bank.questions.firstOrNull { q ->
-            q.prompt == prompt && q.answer == answer && noteFor(q.id).blocks.any { it.knowledgeId == knowledgeId }
-        }
-        if (duplicate != null) return null
+        if (findExampleQuestion(knowledgeId, prompt, answer) != null) return null
         val id = UUID.randomUUID().toString()
         val question = Question(id = id, number = nextNumber(bank.id), prompt = prompt, answer = answer)
         saveQuestionWithNote(bank.id, question, QuestionNote(id, blocks = listOf(entry.toBlock())))
@@ -454,13 +473,14 @@ class QuizRepository(private val context: Context, private val today: () -> java
     }
     fun librariesIn(parentId: String?): List<KnowledgeLibrary> = if (parentId == null) knowledgeLibraries.toList() else emptyList()
     @JvmOverloads
-    fun createKnowledge(libraryId: String, title: String, markdown: String, kind: NoteBlockKind = NoteBlockKind.MARKDOWN, images: List<QuestionImage> = emptyList(), sectionId: String? = null, id: String = UUID.randomUUID().toString(), contentBlocks: List<KnowledgeContentBlock> = emptyList()): KnowledgeEntry {
+    fun createKnowledge(libraryId: String, title: String, markdown: String, kind: NoteBlockKind = NoteBlockKind.MARKDOWN, images: List<QuestionImage> = emptyList(), sectionId: String? = null, id: String = UUID.randomUUID().toString(), contentBlocks: List<KnowledgeContentBlock> = emptyList(), prerequisiteIds: List<String> = emptyList()): KnowledgeEntry {
         require(contentBlocks.isEmpty() || contentBlocks.all { it.hasContent() }) { "请填写每个笔记块的内容，或删除空块" }
         val library = knowledgeLibraries.firstOrNull { it.id == libraryId } ?: error("请先从题库页创建基础科目")
         require(sectionId != null && knowledgeSections.any { it.id == sectionId && it.libraryId == libraryId }) { "请选择知识点所在小节" }
-        val entry = KnowledgeEntry(contentBlocks = contentBlocks, id = id, subjectId = library.subjectId, title = title.trim(), markdown = markdown, kind = kind, images = images, libraryId = libraryId, sectionId = sectionId, originKind = KnowledgeOriginKind.INDEPENDENT, order = (knowledge.filter { it.libraryId == libraryId && it.sectionId == sectionId }.maxOfOrNull { it.order } ?: -1) + 1).let { if (contentBlocks.isEmpty()) it else it.withContent(contentBlocks) }
+        val prerequisites = prerequisiteIds.distinct()
+        val entry = KnowledgeEntry(contentBlocks = contentBlocks, id = id, subjectId = library.subjectId, title = title.trim(), markdown = markdown, kind = kind, images = images, libraryId = libraryId, sectionId = sectionId, originKind = KnowledgeOriginKind.INDEPENDENT, order = (knowledge.filter { it.libraryId == libraryId && it.sectionId == sectionId }.maxOfOrNull { it.order } ?: -1) + 1, prerequisiteIds = prerequisites).let { if (contentBlocks.isEmpty()) it else it.withContent(contentBlocks) }
         knowledge.firstOrNull { it.id == id }?.let { old ->
-            if (old.libraryId == libraryId && old.title == entry.title && old.markdown == entry.markdown && old.kind == entry.kind && old.images == entry.images && old.sectionId == sectionId && old.contentBlocks == contentBlocks) return old
+            if (old.libraryId == libraryId && old.title == entry.title && old.markdown == entry.markdown && old.kind == entry.kind && old.images == entry.images && old.sectionId == sectionId && old.contentBlocks == contentBlocks && old.prerequisiteIds == prerequisites) return old
             throw KnowledgeConflict(id)
         }
         KnowledgeNames.validate(knowledge.toList() + entry)
@@ -544,7 +564,7 @@ class QuizRepository(private val context: Context, private val today: () -> java
             ))
     }
     fun sharedChanges(note: QuestionNote): List<KnowledgeEntry> = note.blocks.mapNotNull { block ->
-        knowledge.firstOrNull { it.id == block.knowledgeId && block.hasContent() && (it.markdown != block.text || it.title != block.title.trim() || it.kind != block.kind || it.images != block.images || it.contentBlocks != block.contentBlocks) }
+        knowledge.firstOrNull { it.id == block.knowledgeId && block.hasContent() && (it.markdown != block.text || it.title != block.title.trim() || it.kind != block.kind || it.images != block.images || it.contentBlocks != block.contentBlocks || it.prerequisiteIds != block.prerequisiteIds.distinct()) }
     }.distinctBy { it.id }
     private fun prepareNote(note: QuestionNote, bank: QuizBank?, libraryId: String?, legacy: Boolean, number: String? = null): KnowledgeChanges.Prepared {
         var entries = knowledge.toList()
@@ -835,6 +855,9 @@ class QuizRepository(private val context: Context, private val today: () -> java
         val candidate=prepareKnowledgePage(ref,note,block)
         val id=candidate.id;val lib=candidate.libraryId
         val previous=knowledge.firstOrNull {it.id==id}
+        val alreadyLinked = banks.none { b -> b.questions.any { it.id == note.questionId } } ||
+            notes[note.questionId]?.blocks?.any { it.knowledgeId == id } == true
+        if (sources.isEmpty() && previous != null && previous.baseline().matches(block) && alreadyLinked) return previous
         require(sources.all {it!=id && knowledge.any {e->e.id==it && e.libraryId==lib}}){"请选择同科目其他知识"}
         commitKnowledgeMutation(sources.associateWith {id},versions+listOfNotNull(previous?.let {it.id to it.revision}).toMap(),candidate,note,block.id)
         return knowledge.first {it.id==id}
@@ -864,7 +887,7 @@ class QuizRepository(private val context: Context, private val today: () -> java
         require(section!=null && knowledgeSections.any {it.id==section && it.libraryId==lib}){"请选择知识所在小节"}
         require(knowledgeLibraries.first {it.id==lib}.subjectId in basicIdsForSubject(bank.subjectId)){"科目不匹配"}
         val id=previous?.id ?: draftKnowledgeId(note.questionId,block.id)
-        var candidate=(previous ?: KnowledgeEntry(id=id,title=block.title,markdown=block.text,subjectId=knowledgeLibraries.first {it.id==lib}.subjectId,libraryId=lib,sectionId=section,order=(knowledge.filter {it.sectionId==section}.maxOfOrNull {it.order} ?: -1)+1,originKind=KnowledgeOriginKind.INDEPENDENT)).withContent(block.content()).copy(title=block.title.trim(),needsNaming=false,revision=(previous?.revision?.plus(1) ?: 1))
+        var candidate=(previous ?: KnowledgeEntry(id=id,title=block.title,markdown=block.text,subjectId=knowledgeLibraries.first {it.id==lib}.subjectId,libraryId=lib,sectionId=section,order=(knowledge.filter {it.sectionId==section}.maxOfOrNull {it.order} ?: -1)+1,originKind=KnowledgeOriginKind.INDEPENDENT)).withContent(block.content()).copy(title=block.title.trim(),needsNaming=false,prerequisiteIds=block.prerequisiteIds.distinct(),revision=(previous?.revision?.plus(1) ?: 1))
         if(bank.questions.any {it.id==note.questionId})candidate=candidate.copy(originKind=KnowledgeOriginKind.QUESTION,origins=(candidate.origins+KnowledgeOrigin(bank.id,note.questionId,bank.name,ref.question.number)).distinctBy {it.bankId to it.questionId})
         return candidate
     }
@@ -964,7 +987,17 @@ class QuizRepository(private val context: Context, private val today: () -> java
         val nextNotes = notes.mapValues { swap(it.value) }.toMutableMap()
         if(owner!=null && blockId!=null && candidate!=null && banks.any {b->b.questions.any {it.id==owner.questionId}}) {
             val base=nextNotes[owner.questionId] ?: QuestionNote(owner.questionId)
-            nextNotes[owner.questionId]=base.copy(updatedAt=System.currentTimeMillis(),blocks=base.blocks.filterNot {it.id==blockId || it.knowledgeId==candidate.id}+candidate.toBlock(blockId))
+            val replacement = candidate.toBlock(blockId)
+            var replaced = false
+            val updatedBlocks = buildList {
+                base.blocks.forEach { existingBlock ->
+                    if (existingBlock.id == blockId || existingBlock.knowledgeId == candidate.id) {
+                        if (!replaced) { add(replacement); replaced = true }
+                    } else add(existingBlock)
+                }
+                if (!replaced) add(replacement)
+            }
+            nextNotes[owner.questionId]=base.copy(updatedAt=System.currentTimeMillis(),blocks=updatedBlocks)
         }
 
         if(owner!=null && pageCandidates!=null && banks.any {b->b.questions.any {it.id==owner.questionId}}) {
@@ -1059,12 +1092,69 @@ class QuizRepository(private val context: Context, private val today: () -> java
 
     /** The question and its draft note are committed together. Existing questions never create an entry event. */
     fun saveQuestionWithNote(bankId: String, question: Question, note: QuestionNote, requireTitles: Boolean = false, libraryId: String? = null) {
+        saveQuestionWithNoteAndExamples(bankId, question, note, emptySet(), requireTitles, libraryId)
+    }
+
+    /** Atomically commits the question, its knowledge pages, and any staged section example copies. */
+    fun saveQuestionWithNoteAndExamples(
+        bankId: String,
+        question: Question,
+        note: QuestionNote,
+        exampleBlockIds: Set<String>,
+        requireTitles: Boolean = false,
+        libraryId: String? = null
+    ): QuestionSaveWithExamplesResult {
         val bi = banks.indexOfFirst { it.id == bankId }; require(bi >= 0) { "题库已不存在，请保存到其他题库" }
         val bank = banks[bi]; val qi = bank.questions.indexOfFirst { it.id == question.id }
         val prepared = prepareNote(note.copy(questionId = question.id), bank, libraryId, legacy = !requireTitles, number = question.number)
         val qs = bank.questions.toMutableList().apply { if (qi >= 0) set(qi, question) else add(question) }
         val nextBanks = banks.toMutableList().apply { set(bi, bank.copy(questions = qs)) }
-        val nextNotes = notes.toMutableMap().apply { if (prepared.note.blocks.isEmpty()) remove(question.id) else put(question.id, prepared.note) }
+        val now = System.currentTimeMillis()
+        val nextNotes = notes.toMutableMap().apply { if (prepared.note.blocks.isEmpty()) remove(question.id) else put(question.id, prepared.note.copy(updatedAt = now)) }
+        var createdExamples = 0
+        var alreadyExampleCount = 0
+        if (exampleBlockIds.isNotEmpty() && bank.kind == BankKind.REGULAR) {
+            val handledKnowledge = mutableSetOf<String>()
+            val targetEntries = prepared.note.blocks.mapNotNull { block ->
+                if (block.id !in exampleBlockIds) return@mapNotNull null
+                val resolved = block.knowledgeId?.let { KnowledgeDraftSync.resolveId(it, prepared.entries, knowledgeRedirects) } ?: return@mapNotNull null
+                if (!handledKnowledge.add(resolved)) return@mapNotNull null
+                prepared.entries.firstOrNull { it.id == resolved }
+            }
+            if (targetEntries.isNotEmpty()) {
+                require(question.prompt.isValid()) { "请先完整填写题面" }
+                require(question.answer.isValid()) { "请先完整填写参考答案" }
+                val contentBlocks = question.prompt.editBlocks() + question.answer.editBlocks()
+                require(contentBlocks.none { it.kind == NoteBlockKind.MARKDOWN && com.yiqiu.subjectivequiz.ui.MathMarkdown.containsForbiddenImage(it.text) }) { "Markdown 不允许图片语法，请添加图片块" }
+                require(contentBlocks.flatMap { it.images }.all { File(it.localPath).isFile && it.originalPath?.let { path -> File(path).isFile } != false }) { "图片文件缺失，请重新选择图片" }
+                targetEntries.forEach { entry ->
+                    val sectionId = entry.sectionId ?: error("知识点缺少所属小节")
+                    var exBankIndex = nextBanks.indexOfFirst { it.kind == BankKind.EXAMPLE && it.sectionId == sectionId }
+                    if (exBankIndex < 0) {
+                        val section = knowledgeSections.firstOrNull { it.id == sectionId } ?: error("小节已不存在")
+                        val createdBank = ExampleBanks.bankFor(section)
+                        require(nextBanks.none { it.id == createdBank.id }) { "例题题库标识冲突，请检查旧数据" }
+                        nextBanks.add(createdBank)
+                        exBankIndex = nextBanks.lastIndex
+                    }
+                    val exBank = nextBanks[exBankIndex]
+                    val exists = exBank.questions.any { q ->
+                        q.prompt.semanticEquals(question.prompt) && q.answer.semanticEquals(question.answer) &&
+                            nextNotes[q.id]?.blocks?.any { b -> b.knowledgeId?.let { KnowledgeDraftSync.resolveId(it, prepared.entries, knowledgeRedirects) } == entry.id } == true
+                    }
+                    if (exists) {
+                        alreadyExampleCount++
+                    } else {
+                        val nextNum = ((exBank.questions.mapNotNull { it.number.toIntOrNull() }.maxOrNull() ?: 0) + 1).toString()
+                        val copyId = UUID.randomUUID().toString()
+                        val copy = Question(id = copyId, number = nextNum, prompt = question.prompt, answer = question.answer)
+                        nextBanks[exBankIndex] = exBank.copy(questions = exBank.questions + copy)
+                        nextNotes[copyId] = QuestionNote(copyId, blocks = listOf(entry.toBlock()), updatedAt = now)
+                        createdExamples++
+                    }
+                }
+            }
+        }
         SubjectCatalog.validate(basicSubjects, compositeSubjects, knowledgeChapters, nextBanks, prepared.entries, nextNotes.values.toList(), sections = knowledgeSections)
         val drafts = JSONObject(prefs.getString("editor_drafts_v7", "{}").orEmpty()).apply { remove("$bankId:${question.id}") }
         val nextActivities = withKnowledgeEntries(prepared.entries)
@@ -1073,10 +1163,10 @@ class QuizRepository(private val context: Context, private val today: () -> java
             .putString("editor_drafts_v7", drafts.toString())
             .putString("knowledge_entries", KnowledgeCodec.encode(prepared.entries))
             .putString("activities", activitiesToJson(nextActivities).toString()).commit()) { "题目保存失败" }
-        banks[bi] = bank.copy(questions = qs)
+        banks.clear(); banks.addAll(nextBanks)
         knowledge.clear(); knowledge.addAll(prepared.entries)
         replaceActivities(nextActivities)
-        if (prepared.note.blocks.isEmpty()) notes.remove(question.id) else notes[question.id] = prepared.note.copy(updatedAt = System.currentTimeMillis())
+        notes.clear(); notes.putAll(nextNotes)
         refreshSnapshots(bankId, question)
         practiceSession?.let { session ->
             practiceSession = session.copy(questions = session.questions.map { ref ->
@@ -1090,6 +1180,7 @@ class QuizRepository(private val context: Context, private val today: () -> java
         pruneKnowledgePractice()
         if (qi < 0) addActivity(StudyActivity("entry:${question.id}", today().toString(), 1, "entry"))
         persistAll()
+        return QuestionSaveWithExamplesResult(createdExamples, alreadyExampleCount)
     }
 
     fun saveQuestion(bankId: String, question: Question) {

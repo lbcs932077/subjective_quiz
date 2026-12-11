@@ -86,7 +86,8 @@ data class NoteBlock(
     val syncConflict: Boolean = false,
     val destinationLibraryId: String? = null,
     val destinationSectionId: String? = null,
-    val contentBlocks: List<KnowledgeContentBlock> = emptyList()
+    val contentBlocks: List<KnowledgeContentBlock> = emptyList(),
+    val prerequisiteIds: List<String> = emptyList()
 )
 
 /** One note per question (one-to-one, keyed by question id). */
@@ -193,4 +194,23 @@ fun QuestionContent.editBlocks():List<KnowledgeContentBlock> = when(this) {
     is QuestionContent.Images -> listOf(KnowledgeContentBlock(id=java.util.UUID.nameUUIDFromBytes(("images:"+images.joinToString {it.id}).toByteArray()).toString(),kind=NoteBlockKind.IMAGES,images=images.sortedBy {it.order}))
 }
 fun QuestionContent.markdownText()=editBlocks().filter {it.kind==NoteBlockKind.MARKDOWN}.joinToString("\n\n") {it.text}
+fun QuestionContent.semanticEquals(other: QuestionContent): Boolean {
+    fun normalize(content: QuestionContent) = content.editBlocks().filterNot { it.entirelyEmpty() }
+    val left = normalize(this)
+    val right = normalize(other)
+    if (left.size != right.size) return false
+    return left.indices.all { index ->
+        val a = left[index]
+        val b = right[index]
+        if (a.kind != b.kind || a.text != b.text) return@all false
+        val aImages = a.images.sortedBy { it.order }
+        val bImages = b.images.sortedBy { it.order }
+        aImages.size == bImages.size && aImages.indices.all { i ->
+            val ia = aImages[i]
+            val ib = bImages[i]
+            ia.localPath == ib.localPath && ia.sourceName == ib.sourceName && ia.order == ib.order &&
+                ia.scanFilter == ib.scanFilter && ia.originalPath == ib.originalPath && ia.editRecipe == ib.editRecipe
+        }
+    }
+}
 fun KnowledgeContentBlock.entirelyEmpty()=text.isBlank() && images.isEmpty()

@@ -24,8 +24,11 @@ internal class QuizDatabaseStore(
     }
     private val cacheLock = Any()
     private val cache = linkedMapOf<String, Any>()
+    @Volatile
+    internal var failNextCommitForTest: Boolean = false
 
     init {
+        if (dbName == StorageNames.DATABASE) activeStore?.drainPendingAsync()
         migrateLegacyPrefsIfNeeded()
         loadCacheFromDb()
         if (dbName == StorageNames.DATABASE) activeStore = this
@@ -63,13 +66,8 @@ internal class QuizDatabaseStore(
     ): Boolean {
         val batch = Batch().apply(block)
         drainPendingAsync()
-        val ok = writeBatchToDb(clearFirst, batch)
+        val ok = writeBatchToDb(clearFirst, batch, legacyEdit, allowTestFailure = true)
         if (!ok) return false
-        if (legacyEdit != null) {
-            val editor = legacyPrefs.edit()
-            legacyEdit(editor)
-            if (!editor.commit()) return false
-        }
         applyBatchToCache(clearFirst, batch)
         return true
     }
@@ -176,11 +174,16 @@ internal class QuizDatabaseStore(
         helper.close()
     }
 
-    private fun drainPendingAsync() {
+    internal fun drainPendingAsync() {
         runCatching { ioExecutor.submit {}.get() }
     }
 
-    private fun writeBatchToDb(clearFirst: Boolean, batch: Batch): Boolean {
+    private fun writeBatchToDb(
+        clearFirst: Boolean,
+        batch: Batch,
+        legacyEdit: ((SharedPreferences.Editor) -> Unit)? = null,
+        allowTestFailure: Boolean = false
+    ): Boolean {
         return runCatching {
             val db = helper.writableDatabase
             db.beginTransactionNonExclusive()
@@ -200,6 +203,15 @@ internal class QuizDatabaseStore(
                         else -> return@forEach
                     }
                     db.insertWithOnConflict(TABLE_KV, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+                }
+                if (allowTestFailure && failNextCommitForTest) {
+                    failNextCommitForTest = false
+                    return false
+                }
+                if (legacyEdit != null) {
+                    val editor = legacyPrefs.edit()
+                    legacyEdit(editor)
+                    if (!editor.commit()) return false
                 }
                 db.setTransactionSuccessful()
             } finally {

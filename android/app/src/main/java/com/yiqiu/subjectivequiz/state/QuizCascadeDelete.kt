@@ -184,7 +184,8 @@ internal class QuizCascadeDeleteEngine(private val repo: QuizRepository) {
                 }
             block.copy(
                 destinationLibraryId = if (libOk) block.destinationLibraryId else null,
-                destinationSectionId = if (secOk) block.destinationSectionId else null
+                destinationSectionId = if (secOk) block.destinationSectionId else null,
+                prerequisiteIds = if (block.knowledgeId == null && !libOk) emptyList() else block.prerequisiteIds
             )
         })
     }

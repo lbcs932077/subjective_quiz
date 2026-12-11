@@ -115,6 +115,8 @@ internal fun KnowledgeReviewScreen(repo: QuizRepository, onBack: () -> Unit, onI
     var replacing by remember { mutableStateOf(false) }
     var detail by rememberSaveable { mutableStateOf<String?>(null) }
     var exampleCandidate by remember { mutableStateOf<Triple<String, String, QuestionRef>?>(null) }
+    var managingExample by remember { mutableStateOf<Triple<String, String, QuestionRef>?>(null) }
+    var viewingExample by remember { mutableStateOf<Pair<String, QuestionRef>?>(null) }
     var error by remember { mutableStateOf("") }
     val pages = rememberSaveableStateHolder()
     val review = repo.knowledgeReview
@@ -166,6 +168,29 @@ internal fun KnowledgeReviewScreen(repo: QuizRepository, onBack: () -> Unit, onI
         else LaunchedEffect(id) { repo.clearReviewLinked() }
     }
     detail?.let { KnowledgeBrowser(repo, null, { detail = null }, initialDetailId = it, allLibraries = true, detailOnly = true) }
+    managingExample?.let { (kid, ktitle, exRef) ->
+        ExampleManageSheet(
+            repo = repo,
+            knowledgeTitle = ktitle,
+            exampleRef = exRef,
+            onOpenExample = { liveRef -> managingExample = null; viewingExample = kid to liveRef },
+            onRemoveExample = { liveRef ->
+                runCatching { repo.removeExampleQuestion(liveRef.bankId, liveRef.question.id) }
+                    .onSuccess {
+                        managingExample = null
+                        android.widget.Toast.makeText(context, "已移除例题副本", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    .onFailure {
+                        android.widget.Toast.makeText(context, it.message ?: "移除例题副本失败", android.widget.Toast.LENGTH_LONG).show()
+                    }
+            },
+            onDismiss = { managingExample = null },
+            onImage = onImage
+        )
+    }
+    viewingExample?.let { (kid, exRef) ->
+        ExampleQuestionViewerDialog(repo = repo, knowledgeId = kid, exampleRef = exRef, onDismiss = { viewingExample = null })
+    }
     exampleCandidate?.let { (knowledgeId, knowledgeTitle, ref) ->
         ExampleSetDialog(
             questionLabel = "${ref.bankName} · 第 ${ref.question.number.ifBlank { "—" }} 题",
@@ -332,8 +357,11 @@ internal fun KnowledgeReviewScreen(repo: QuizRepository, onBack: () -> Unit, onI
                                     Text((if (repo.isExampleBank(ref.bankId)) "例题 · " else "") + "${ref.bankName} · 第 ${ref.question.number} 题${if (!ref.question.isReady()) "（待补全）" else ""}",
                                         Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
                                         color = if (ref.question.isReady()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-                                    if (!repo.isExampleBank(ref.bankId) && ref.question.isReady())
-                                        ExampleActionButton("设为例题", { exampleCandidate = Triple(e.id, e.title, ref) }, compact = true)
+                                    if (!repo.isExampleBank(ref.bankId) && ref.question.isReady()) {
+                                        val existingEx = repo.findExampleQuestion(e.id, ref.question.prompt, ref.question.answer)
+                                        if (existingEx != null) ExampleCommittedChip(onClick = { managingExample = Triple(e.id, e.title, existingEx) }, compact = true)
+                                        else ExampleActionButton("设为例题", { exampleCandidate = Triple(e.id, e.title, ref) }, compact = true)
+                                    }
                                     Icon(Icons.Default.ChevronRight, "打开题目", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 if (index < refs.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .32f))

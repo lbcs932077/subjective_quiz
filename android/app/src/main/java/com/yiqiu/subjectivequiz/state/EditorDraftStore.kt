@@ -14,7 +14,8 @@ data class EditorDraft(
     val showingNote: Boolean = false,
     val dirty: Boolean = true,
     val origin: String = "BANK",
-    val newQuestion: Boolean = true
+    val newQuestion: Boolean = true,
+    val pendingExampleBlockIds: Set<String> = emptySet()
 )
 
 class EditorDraftStore(private val context: Context) {
@@ -28,12 +29,14 @@ class EditorDraftStore(private val context: Context) {
         val json = selected ?: JSONObject(prefs.getString(KEY, null) ?: return null)
         val question = QuestionJsonCodec.parseQuestion(json.getJSONObject("question"))
         val paths = json.optJSONArray("createdPaths") ?: JSONArray()
+        val pendingExamples = json.optJSONArray("pendingExampleBlockIds") ?: JSONArray()
         EditorDraft(
             json.getString("bankId"), question,
             DraftNoteCodec.decode(json.getJSONArray("notes").toString())?.let { DraftNoteCodec.reconcile(context, it) }
                 ?: QuestionNote(question.id),
             (0 until paths.length()).map { paths.getString(it) }.toSet(),
-            json.optBoolean("showingNote"), json.optBoolean("dirty", true), json.optString("origin", "BANK"), json.optBoolean("isNew", true)
+            json.optBoolean("showingNote"), json.optBoolean("dirty", true), json.optString("origin", "BANK"), json.optBoolean("isNew", true),
+            (0 until pendingExamples.length()).mapNotNull { pendingExamples.optString(it).takeIf(String::isNotBlank) }.toSet()
         )
     }.getOrNull()
 
@@ -47,6 +50,7 @@ class EditorDraftStore(private val context: Context) {
             put("dirty", draft.dirty)
             put("origin", draft.origin)
             put("isNew", draft.newQuestion)
+            put("pendingExampleBlockIds", JSONArray(draft.pendingExampleBlockIds.toList()))
         }
         val id = draft.bankId + ":" + draft.question.id
         val all = JSONObject(prefs.getString(MAP, "{}").orEmpty()).put(id, value)

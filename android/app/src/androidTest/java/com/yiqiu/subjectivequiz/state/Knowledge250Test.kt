@@ -57,4 +57,27 @@ import java.io.*
 
  @Test fun failedMergeRollsBackAllPublishedPreferences(){val old=point("旧知识");val b=block("新知识");val prefs=FailingPreferences(context.getSharedPreferences(StorageNames.PREFS,0));val wrapped=object:ContextWrapper(context){override fun getSharedPreferences(name:String,mode:Int):SharedPreferences=if(name==StorageNames.PREFS)prefs else super.getSharedPreferences(name,mode)};val failing=QuizRepository(wrapped);val before=prefs.all.toMap();prefs.failNextCommit=true;assertTrue(runCatching {failing.saveKnowledgePage(ref(),QuestionNote("new-question",listOf(b)),b.id,setOf(old.id),mapOf(old.id to old.revision))}.isFailure);assertEquals(before,prefs.all);assertEquals(listOf(old.id),failing.knowledge.map {it.id});failing.saveKnowledgePage(ref(),QuestionNote("new-question",listOf(b)),b.id,setOf(old.id),mapOf(old.id to old.revision));assertEquals("新知识",failing.knowledge.single().title)}
 
+ @Test fun saveKnowledgePagePersistsEntryForNextPagePrerequisiteAndBlocksCycles(){
+  val first=block("先修定义")
+  val draftSecond=block("进阶性质").copy(text="")
+  val initialNote=QuestionNote("new-question",listOf(first,draftSecond))
+  val savedFirst=repo.saveKnowledgePage(ref(),initialNote,first.id)
+  assertEquals(1,repo.knowledge.size)
+  val readySecond=draftSecond.copy(text="依赖先修定义",prerequisiteIds=listOf(savedFirst.id))
+  val savedSecond=repo.saveKnowledgePage(ref(),QuestionNote("new-question",listOf(savedFirst.toBlock(first.id),readySecond)),readySecond.id)
+  assertEquals(listOf(savedFirst.id),savedSecond.prerequisiteIds)
+  assertEquals(listOf(savedFirst.id),repo.knowledge.first {it.id==savedSecond.id}.prerequisiteIds)
+  val cyclicFirst=savedFirst.toBlock(first.id).copy(prerequisiteIds=listOf(savedSecond.id))
+  assertTrue(runCatching {repo.saveKnowledgePage(ref(),QuestionNote("new-question",listOf(cyclicFirst,savedSecond.toBlock(readySecond.id))),cyclicFirst.id)}.isFailure)
+  assertTrue(repo.knowledge.first {it.id==savedFirst.id}.prerequisiteIds.isEmpty())
+ }
+
+ @Test fun saveKnowledgePagePreservesOrderOnSavedQuestion(){
+  val first=point("第一");val second=point("第二");val q=ref("saved-order")
+  repo.saveQuestionWithNote(bank.id,q.question,QuestionNote(q.question.id,listOf(first.toBlock("b1"),second.toBlock("b2"))),true)
+  val edited=repo.noteFor(q.question.id).let {n->n.copy(blocks=listOf(n.blocks[0].copy(text="更新第一"),n.blocks[1]))}
+  repo.saveKnowledgePage(q,edited,"b1")
+  assertEquals(listOf(first.id,second.id),repo.noteFor(q.question.id).blocks.map {it.knowledgeId})
+ }
+
 }

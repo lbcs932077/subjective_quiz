@@ -77,7 +77,14 @@ internal fun QuestionEditor(repo: QuizRepository, bankId: String?, existing: Que
     var showingNote by rememberSaveable { mutableStateOf(recovered?.showingNote==true && !(existing!=null && origin=="BANK")) }
     var choosingKnowledge by rememberSaveable { mutableStateOf(false) }
     var choosingKnowledgeForExample by rememberSaveable { mutableStateOf(false) }
-    var choosingExample by rememberSaveable { mutableStateOf(false) }
+    var showingExampleTargets by rememberSaveable { mutableStateOf(false) }
+    var pendingExampleBlockIds by rememberSaveable(existing?.id, stateSaver = BankSelectionSaver) {
+        mutableStateOf(recovered?.pendingExampleBlockIds ?: emptySet())
+    }
+    var managingExample by remember { mutableStateOf<Triple<String, String, QuestionRef>?>(null) }
+    var viewingExample by remember { mutableStateOf<Pair<String, QuestionRef>?>(null) }
+    var feedback by remember { mutableStateOf<FeedbackMessage?>(null) }
+    val haptics = LocalAppHaptics.current
     var openNoteAfterAssociation by remember { mutableStateOf(false) }
     LaunchedEffect(choosingKnowledge, openNoteAfterAssociation) {
         if (!choosingKnowledge && openNoteAfterAssociation) {
@@ -94,16 +101,21 @@ internal fun QuestionEditor(repo: QuizRepository, bankId: String?, existing: Que
     var selectedLibrary by rememberSaveable(bankId) { mutableStateOf(repo.defaultLibraryForBank(bankId)) }
     var editingCurrent by rememberSaveable(existing?.id) { mutableStateOf(existing != null) }
 
-    fun persistDraft(note: QuestionNote = draftNote, flush: Boolean = false): Boolean {
+    fun persistDraft(note: QuestionNote = draftNote, pendingExamples: Set<String> = pendingExampleBlockIds, flush: Boolean = false): Boolean {
         if (closed || viewing) return true
         val reconciled = repo.reconcileKnowledge(note).note
         if (note == draftNote && reconciled != draftNote) draftNote = reconciled
+        val liveBlockIds = reconciled.blocks.map { it.id }.toSet()
+        val prunedExamples = pendingExamples.filter { it in liveBlockIds }.toSet()
+        if (pendingExamples == pendingExampleBlockIds && prunedExamples != pendingExampleBlockIds) {
+            pendingExampleBlockIds = prunedExamples
+        }
         val base = repo.banks.firstOrNull { it.id == bankId }?.questions?.firstOrNull { it.id == draftId }
             ?: Question(id = draftId, number = number, prompt = QuestionContent.Markdown(""), answer = QuestionContent.Markdown(""))
         val question = base.copy(number = number,
             prompt = QuestionContent.Blocks(promptBlocks),
             answer = QuestionContent.Blocks(answerBlocks))
-        return draftStore.write(EditorDraft(bankId, question, reconciled, createdPaths, showingNote, dirty, origin, !editingCurrent), flush)
+        return draftStore.write(EditorDraft(bankId, question, reconciled, createdPaths, showingNote, dirty, origin, !editingCurrent, prunedExamples), flush)
     }
     // apply() updates the in-memory snapshot immediately and queues a disk write on every edit.
     // A synchronous checkpoint at backgrounding completes those writes before process reclamation.
@@ -186,34 +198,65 @@ internal fun QuestionEditor(repo: QuizRepository, bankId: String?, existing: Que
             } else { dirty = wasDirty; error = "知识输入保存失败，请重试"; false }
         })
 
+    fun currentPromptContent() = QuestionContent.Blocks(promptBlocks.filterNot { it.entirelyEmpty() })
+    fun currentAnswerContent() = QuestionContent.Blocks(answerBlocks.filterNot { it.entirelyEmpty() })
+    fun findCommittedExample(knowledgeId: String): QuestionRef? =
+        repo.findExampleQuestion(knowledgeId, currentPromptContent(), currentAnswerContent())
+    val readinessHint = exampleReadinessHint(promptBlocks, answerBlocks)
+    fun buildExampleTargets(): List<ExampleTargetItem> = draftNote.blocks.mapIndexedNotNull { index, block ->
+        val include = block.knowledgeId != null || block.hasContent() || block.title.isNotBlank() || block.id in pendingExampleBlockIds
+        if (!include) return@mapIndexedNotNull null
+        val committed = block.knowledgeId?.let(::findCommittedExample)
+        val state = when {
+            committed != null -> ExampleBindingState.Committed(committed)
+            !viewing && block.id in pendingExampleBlockIds -> ExampleBindingState.Staged
+            else -> ExampleBindingState.None
+        }
+        ExampleTargetItem(block.id, block.knowledgeId, block.title.ifBlank { "知识点 ${index + 1}" }, state)
+    }
+    fun togglePendingExample(blockId: String, showFeedback: Boolean = false): Boolean {
+        val next = if (blockId in pendingExampleBlockIds) pendingExampleBlockIds - blockId else pendingExampleBlockIds + blockId
+        val added = blockId in next
+        pendingExampleBlockIds = next
+        dirty = true
+        persistDraft(pendingExamples = next, flush = true)
+        if (showFeedback) {
+            val idx = draftNote.blocks.indexOfFirst { it.id == blockId }
+            val title = draftNote.blocks.getOrNull(idx)?.title?.ifBlank { "知识点 ${idx + 1}" } ?: "当前知识点"
+            feedback = if (added) {
+                FeedbackMessage(text = "已标记例题「$title」", tone = FeedbackTone.STAGED, detail = readinessHint)
+            } else {
+                FeedbackMessage(text = "已取消标记「$title」", tone = FeedbackTone.INFO)
+            }
+        }
+        return added
+    }
     fun setAsExample(knowledgeId: String): Boolean {
-        val prompt = QuestionContent.Blocks(promptBlocks.filterNot { it.entirelyEmpty() })
-        val answer = QuestionContent.Blocks(answerBlocks.filterNot { it.entirelyEmpty() })
+        val prompt = currentPromptContent()
+        val answer = currentAnswerContent()
         val created = repo.setQuestionAsExample(knowledgeId, prompt, answer)
-        Toast.makeText(context, if (created != null) "已把本题设为例题" else "本题已是该知识点的例题", Toast.LENGTH_SHORT).show()
+        val title = repo.knowledge.firstOrNull { it.id == knowledgeId }?.title ?: "该知识点"
+        if (created != null) {
+            haptics.confirm()
+            feedback = FeedbackMessage(
+                text = "已把本题设为「$title」的例题",
+                tone = FeedbackTone.SUCCESS,
+                detail = "收录于「${repo.bankListName(created.bankId)} / 例题」· 第 ${created.question.number} 题"
+            )
+        } else {
+            feedback = FeedbackMessage(text = "本题已是「$title」的例题", tone = FeedbackTone.INFO)
+        }
         return created != null
     }
     fun setAsExampleForBlock(blockId: String) {
         runCatching {
-            val prompt = QuestionContent.Blocks(promptBlocks.filterNot { it.entirelyEmpty() })
-            val answer = QuestionContent.Blocks(answerBlocks.filterNot { it.entirelyEmpty() })
-            check(persistDraft(flush = true)) { "题目草稿保存失败，请重试" }
-            val ref = QuestionRef(bankId, repo.banks.firstOrNull { it.id == bankId }?.name.orEmpty(),
-                Question(id = draftId, number = number, prompt = prompt, answer = answer))
-            var target = draftNote.blocks.firstOrNull { it.id == blockId } ?: error("知识点不存在")
-            if (target.knowledgeId == null || repo.knowledge.firstOrNull { it.id == target.knowledgeId }?.baseline()?.matches(target) != true) {
-                val entry = repo.saveKnowledgePage(ref, draftNote, blockId)
-                draftNote = repo.reconcileKnowledge(draftNote.copy(blocks = draftNote.blocks.map {
-                    if (it.id == blockId) entry.toBlock(it.id) else it
-                })).note
-                check(persistDraft(draftNote, flush = true)) { "知识保存失败，请重试" }
-                target = draftNote.blocks.firstOrNull { it.id == blockId } ?: error("知识点不存在")
-            }
+            val prompt = currentPromptContent()
+            val answer = currentAnswerContent()
+            val target = draftNote.blocks.firstOrNull { it.id == blockId } ?: error("知识点不存在")
             val knowledgeId = target.knowledgeId ?: error("请先补全并保存这条知识")
-            repo.setQuestionAsExample(knowledgeId, prompt, answer)
-        }.onSuccess { created ->
-            Toast.makeText(context, if (created != null) "已把本题设为例题" else "本题已是该知识点的例题", Toast.LENGTH_SHORT).show()
+            setAsExample(knowledgeId)
         }.onFailure {
+            haptics.reject()
             Toast.makeText(context, it.message ?: "设为例题失败，请重试", Toast.LENGTH_LONG).show()
         }
     }
@@ -225,51 +268,119 @@ internal fun QuestionEditor(repo: QuizRepository, bankId: String?, existing: Que
         onAdd = { entries ->
             val before = draftNote.blocks.size
             val appended = appendKnowledge(draftNote, entries)
-            check(persistDraft(appended, flush = true)) { "知识输入保存失败，请重试" }
             val added = appended.blocks.drop(before)
-            draftNote = appended; dirty = true
+            val nextPending = if (choosingKnowledgeForExample && !viewing && added.size == 1 &&
+                added.first().knowledgeId?.let(::findCommittedExample) == null) {
+                pendingExampleBlockIds + added.first().id
+            } else pendingExampleBlockIds
+            check(persistDraft(appended, nextPending, flush = true)) { "知识输入保存失败，请重试" }
+            draftNote = appended
+            pendingExampleBlockIds = nextPending
+            dirty = true
             if (choosingKnowledgeForExample) {
                 choosingKnowledgeForExample = false
-                when {
-                    added.size == 1 -> setAsExampleForBlock(added.first().id)
-                    added.size > 1 -> choosingExample = true
+                if (viewing) {
+                    when {
+                        added.size == 1 -> setAsExampleForBlock(added.first().id)
+                        added.size > 1 -> showingExampleTargets = true
+                    }
+                } else {
+                    when {
+                        added.size == 1 -> {
+                            val title = added.first().title.ifBlank { "所选知识点" }
+                            if (added.first().id in nextPending) {
+                                haptics.toggle(true)
+                                feedback = FeedbackMessage(text = "已关联并标记「$title」", tone = FeedbackTone.STAGED, detail = readinessHint)
+                            } else {
+                                feedback = FeedbackMessage(text = "已是例题「$title」", tone = FeedbackTone.INFO)
+                            }
+                        }
+                        added.size > 1 -> showingExampleTargets = true
+                    }
                 }
             } else openNoteAfterAssociation = true
         })
 
-    if (choosingExample) {
-        val accent = LocalAppAccents.current.amber
-        val candidates = draftNote.blocks.filter { it.knowledgeId != null || it.hasContent() }
-        ComfortAlertDialog(
-            onDismissRequest = { choosingExample = false },
-            icon = { Icon(Icons.Default.Lightbulb, null, Modifier.size(26.dp), tint = accent) },
-            iconContentColor = accent,
-            containerColor = androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.surface, accent, .06f),
-            title = { Text("选择要关联的知识点") },
-            text = {
-                Column(Modifier.fillMaxWidth().heightIn(max = 340.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("会复制本题的题面和参考答案，并关联所选知识点。")
-                    candidates.forEachIndexed { index, block ->
-                        ExampleActionButton(
-                            label = "${block.title.ifBlank { "知识点 ${index + 1}" }}${if (block.knowledgeId == null) " · 待保存" else ""}",
-                            onClick = { choosingExample = false; setAsExampleForBlock(block.id) },
-                            modifier = Modifier.fillMaxWidth()
+    if (showingExampleTargets && !exampleMode) {
+        val targets = buildExampleTargets()
+        ExampleTargetsSheet(
+            repo = repo,
+            targets = targets,
+            stagedMode = !viewing,
+            readinessHint = readinessHint,
+            onToggleTarget = { item ->
+                if (!viewing) togglePendingExample(item.blockId, showFeedback = true)
+                else setAsExampleForBlock(item.blockId)
+            },
+            onManageCommitted = { item, ref ->
+                val kid = item.knowledgeId ?: return@ExampleTargetsSheet
+                showingExampleTargets = false
+                managingExample = Triple(kid, item.title, ref)
+            },
+            onDismiss = { showingExampleTargets = false },
+            onPickFromLibrary = if (!viewing) ({
+                showingExampleTargets = false
+                choosingKnowledgeForExample = true
+            }) else null
+        )
+    }
+
+    managingExample?.let { (kid, ktitle, exRef) ->
+        ExampleManageSheet(
+            repo = repo,
+            knowledgeTitle = ktitle,
+            exampleRef = exRef,
+            onOpenExample = { liveRef ->
+                managingExample = null
+                viewingExample = kid to liveRef
+            },
+            onRemoveExample = { liveRef ->
+                runCatching { repo.removeExampleQuestion(liveRef.bankId, liveRef.question.id) }
+                    .onSuccess {
+                        managingExample = null
+                        haptics.confirm()
+                        feedback = FeedbackMessage(
+                            text = "已移除「$ktitle」的例题副本",
+                            tone = FeedbackTone.INFO,
+                            detail = "原题和知识点关联均已保留"
                         )
                     }
-                }
+                    .onFailure {
+                        haptics.reject()
+                        Toast.makeText(context, it.message ?: "移除例题副本失败", Toast.LENGTH_LONG).show()
+                    }
             },
-            confirmButton = { AppTextButton(onClick = { choosingExample = false }) { Text("取消") } }
+            onDismiss = { managingExample = null },
+            onImage = onImage
+        )
+    }
+
+    viewingExample?.let { (kid, exRef) ->
+        ExampleQuestionViewerDialog(
+            repo = repo,
+            knowledgeId = kid,
+            exampleRef = exRef,
+            onDismiss = { viewingExample = null }
         )
     }
 
     if (showingNote) {
         val draftQuestion = Question(id = draftId, number = number, prompt = QuestionContent.Blocks(promptBlocks), answer = QuestionContent.Blocks(answerBlocks))
         NoteScreen(repo, QuestionRef(bankId, repo.banks.firstOrNull { it.id == bankId }?.name.orEmpty(), draftQuestion), onBack = { showingNote = false; if(viewing)draftNote=com.yiqiu.subjectivequiz.state.NoteDraftStore(context).read(draftId) ?: repo.noteFor(draftId) }, onImage = onImage,
-            draftNote = if(viewing) null else draftNote, onDraftChange = if(viewing) null else ({ if (it != draftNote) { draftNote = it; dirty = true }; persistDraft(it); Unit }),
+            draftNote = if(viewing) null else draftNote, onDraftChange = if(viewing) null else ({
+                val liveIds = it.blocks.map { b -> b.id }.toSet()
+                val pruned = pendingExampleBlockIds.filter { id -> id in liveIds }.toSet()
+                if (it != draftNote) { draftNote = it; dirty = true }
+                if (pruned != pendingExampleBlockIds) pendingExampleBlockIds = pruned
+                persistDraft(it, pruned, flush = true); Unit
+            }),
             onNewImage = { createdPaths = createdPaths + it }, initialEditing = draftNote.blocks.any { it.knowledgeId == null || it.hasContent() && (it.title.isBlank() || it.kind == NoteBlockKind.IMAGES && it.needsNaming) },
             lockedKnowledgeIds = protectedKnowledgeIds,
-            onSetExample = if (!exampleMode) ({ knowledgeId -> setAsExample(knowledgeId) }) else null)
+            onSetExample = if (!exampleMode && viewing) ({ knowledgeId -> setAsExample(knowledgeId) }) else null,
+            pendingExampleBlockIds = if (!exampleMode && !viewing) pendingExampleBlockIds else emptySet(),
+            onTogglePendingExample = if (!exampleMode && !viewing) ({ blockId -> togglePendingExample(blockId) }) else null,
+            findCommittedExample = if (!exampleMode) (::findCommittedExample) else null,
+            exampleReadinessHint = readinessHint)
         return
     }
 
@@ -299,15 +410,27 @@ internal fun QuestionEditor(repo: QuizRepository, bankId: String?, existing: Que
                 ?: Question(id = draftId, number = number, prompt = p, answer = a)
             val invalidKnowledge=draftNote.blocks.indexOfFirst {b->b.knowledgeId==null && !(b.title.isBlank() && b.content().all {it.entirelyEmpty()}) && !repo.isCompleteKnowledgePage(QuestionRef(bankId,"",question),b)}
             if(invalidKnowledge>=0){error="第 ${invalidKnowledge+1} 条知识的名称、位置或笔记内容未填写完整";return EditorSaveResult.FAILED}
-            try { repo.saveQuestionWithNote(bankId, question, draftNote, requireTitles = true, libraryId = selectedLibrary) }
-            catch (failure: Exception) {
+            val saveResult = try {
+                val activeExamples = if (exampleMode) emptySet() else pendingExampleBlockIds.filter { id -> draftNote.blocks.any { it.id == id } }.toSet()
+                repo.saveQuestionWithNoteAndExamples(bankId, question, draftNote, activeExamples, requireTitles = true, libraryId = selectedLibrary)
+            } catch (failure: Exception) {
                 error = failure.message ?: "保存失败"; Toast.makeText(context, error, Toast.LENGTH_LONG).show(); persistDraft(flush = true)
                 return EditorSaveResult.FAILED
             }
             promptBlocks=p.blocks;answerBlocks=a.blocks
             draftNote = repo.noteFor(question.id)
+            pendingExampleBlockIds = emptySet()
             createdPaths = emptySet()
             dirty = false
+            val savedSummary = when {
+                saveResult.createdExamples > 0 && saveResult.alreadyExampleCount > 0 ->
+                    "题目已保存，并生成 ${saveResult.createdExamples} 道例题（另有 ${saveResult.alreadyExampleCount} 条已收录）"
+                saveResult.createdExamples > 0 ->
+                    "题目已保存，并生成 ${saveResult.createdExamples} 道例题"
+                saveResult.alreadyExampleCount > 0 ->
+                    "题目已保存，本题已是对应知识点的例题"
+                else -> "题目和知识已保存"
+            }
             if (next) {
                 editingCurrent = false
                 draftId = UUID.randomUUID().toString()
@@ -319,11 +442,18 @@ internal fun QuestionEditor(repo: QuizRepository, bankId: String?, existing: Que
                 focus.clearFocus(); keyboard?.hide()
                 scope.launch { scroll.scrollTo(0) }
                 persistDraft(flush = true)
+                haptics.confirm()
+                if (saveResult.createdExamples > 0 || saveResult.alreadyExampleCount > 0) {
+                    feedback = FeedbackMessage(text = savedSummary, tone = FeedbackTone.SUCCESS)
+                }
             } else if (stay) {
                 editingCurrent=true;persistDraft(flush=true)
-                Toast.makeText(context,"题目和知识已保存",Toast.LENGTH_SHORT).show()
+                haptics.confirm()
+                feedback = FeedbackMessage(text = savedSummary, tone = FeedbackTone.SUCCESS)
             } else {
-                closed=true;draftStore.clear(bankId,draftId);onDone()
+                closed=true;draftStore.clear(bankId,draftId)
+                if (saveResult.createdExamples > 0) Toast.makeText(context, savedSummary, Toast.LENGTH_SHORT).show()
+                onDone()
             }
         } else {
             persistDraft(flush=true)
@@ -351,16 +481,27 @@ internal fun QuestionEditor(repo: QuizRepository, bankId: String?, existing: Que
                 ReadingCard(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){StudySectionTitle("题面", Icons.Default.Description);QuestionContentView(QuestionContent.Blocks(promptBlocks),onImageClick=onImage)}}
                 QuestionKnowledgeTags(repo,draftId,noteOverride=draftNote)
                 if (!exampleMode) {
-                    val exampleCandidates = draftNote.blocks.filter { it.knowledgeId != null || it.hasContent() }
-                    if (exampleCandidates.isNotEmpty()) ExampleRecordingCta(
-                        onClick = {
-                            if (exampleCandidates.size == 1) setAsExampleForBlock(exampleCandidates.first().id)
-                            else choosingExample = true
+                    val targets = buildExampleTargets()
+                    FeedbackBanner(message = feedback, onDismiss = { feedback = null })
+                    if (targets.isNotEmpty()) ExampleStatusCard(
+                        repo = repo,
+                        targets = targets,
+                        stagedMode = false,
+                        onPrimaryClick = {
+                            if (targets.size == 1) {
+                                val only = targets.first()
+                                when (val s = only.state) {
+                                    is ExampleBindingState.Committed -> only.knowledgeId?.let { managingExample = Triple(it, only.title, s.ref) }
+                                    else -> setAsExampleForBlock(only.blockId)
+                                }
+                            } else showingExampleTargets = true
                         },
-                        title = "把本题设为例题",
-                        supporting = if (exampleCandidates.size == 1) "复制题面与答案到该知识点的例题库" else "选择一个本题知识点作为例题",
-                        actionLabel = if (exampleCandidates.size > 1) "选择知识点" else "设为例题",
-                        enabled = true
+                        onChipClick = { item ->
+                            val s = item.state
+                            if (s is ExampleBindingState.Committed && item.knowledgeId != null) {
+                                managingExample = Triple(item.knowledgeId, item.title, s.ref)
+                            } else showingExampleTargets = true
+                        }
                     )
                 }
                 ReadingCard(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){StudySectionTitle("参考答案", Icons.Default.CheckCircleOutline);QuestionContentView(QuestionContent.Blocks(answerBlocks),onImageClick=onImage)}}
@@ -398,24 +539,33 @@ internal fun QuestionEditor(repo: QuizRepository, bankId: String?, existing: Que
                 }
             }
             if (!exampleMode) {
-                val exampleCandidates = draftNote.blocks.filter { it.knowledgeId != null || it.hasContent() }
-                ExampleRecordingCta(
-                    onClick = {
+                val targets = buildExampleTargets()
+                ExampleStatusCard(
+                    repo = repo,
+                    targets = targets,
+                    stagedMode = true,
+                    readinessHint = readinessHint,
+                    onPrimaryClick = {
                         when {
-                            exampleCandidates.isEmpty() -> choosingKnowledgeForExample = true
-                            exampleCandidates.size == 1 -> setAsExampleForBlock(exampleCandidates.first().id)
-                            else -> choosingExample = true
+                            targets.isEmpty() -> choosingKnowledgeForExample = true
+                            targets.size == 1 -> {
+                                val only = targets.first()
+                                when (val s = only.state) {
+                                    is ExampleBindingState.Committed -> only.knowledgeId?.let { managingExample = Triple(it, only.title, s.ref) }
+                                    ExampleBindingState.Staged, ExampleBindingState.None -> togglePendingExample(only.blockId, showFeedback = true)
+                                }
+                            }
+                            else -> showingExampleTargets = true
                         }
                     },
-                    title = "把本题设为例题",
-                    supporting = when {
-                        exampleCandidates.isEmpty() -> "从知识库选择要关联的知识点"
-                        exampleCandidates.size == 1 -> "复制题面与答案到该知识点的例题库"
-                        else -> "选择一个本题知识点作为例题"
-                    },
-                    actionLabel = if (exampleCandidates.size > 1 || exampleCandidates.isEmpty()) "选择知识点" else "设为例题",
-                    enabled = true
+                    onChipClick = { item ->
+                        val s = item.state
+                        if (s is ExampleBindingState.Committed && item.knowledgeId != null) {
+                            managingExample = Triple(item.knowledgeId, item.title, s.ref)
+                        } else showingExampleTargets = true
+                    }
                 )
+                FeedbackBanner(message = feedback, onDismiss = { feedback = null })
             }
             fun launchImages(targetSide:Side,b:KnowledgeContentBlock,action:String,index:Int?=null) {
                 side=targetSide;imageBlockId=b.id;imageQuestionId=draftId;replaceIndex=index

@@ -13,7 +13,10 @@ object DraftNoteCodec {
         note.blocks.forEachIndexed { index, block ->
             val item = blocks.getJSONObject(index)
             item.put("syncConflict", block.syncConflict)
-            block.syncBaseline?.let { item.put("syncBaseline", QuestionJsonCodec.noteBlockToJson(it.block(block.id))) }
+            item.put("prerequisiteIds", JSONArray(block.prerequisiteIds))
+            block.syncBaseline?.let {
+                item.put("syncBaseline", QuestionJsonCodec.noteBlockToJson(it.block(block.id)).put("prerequisiteIds", JSONArray(it.prerequisiteIds)))
+            }
         }
     }
     fun decode(raw: String?): QuestionNote? {
@@ -25,9 +28,11 @@ object DraftNoteCodec {
             val baseline = item.optJSONObject("syncBaseline")?.let { base ->
                 val parsed = QuestionJsonCodec.parseNotes(JSONArray().put(JSONObject().put("questionId", note.questionId)
                     .put("blocks", JSONArray().put(base))).toString()).single().blocks.single()
-                parsed.knowledgeId?.let { KnowledgeBaseline(it, parsed.knowledgeRevision, parsed.title, parsed.text, parsed.kind, parsed.images, parsed.needsNaming, parsed.contentBlocks) }
+                val basePrereqs = KnowledgePrerequisites.ids(base.optJSONArray("prerequisiteIds"))
+                parsed.knowledgeId?.let { KnowledgeBaseline(it, parsed.knowledgeRevision, parsed.title, parsed.text, parsed.kind, parsed.images, parsed.needsNaming, parsed.contentBlocks, basePrereqs) }
             }
-            block.copy(syncBaseline = baseline, syncConflict = item.optBoolean("syncConflict"))
+            val prereqs = KnowledgePrerequisites.ids(item.optJSONArray("prerequisiteIds"))
+            block.copy(syncBaseline = baseline, syncConflict = item.optBoolean("syncConflict"), prerequisiteIds = prereqs)
         })
     }
     fun reconcile(context: Context, note: QuestionNote): QuestionNote {

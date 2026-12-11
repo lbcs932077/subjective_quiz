@@ -46,7 +46,7 @@ data class KnowledgeEntry(
 )
 
 fun KnowledgeEntry.toBlock(id: String = UUID.randomUUID().toString()) = NoteBlock(id = id, kind = kind,
-    text = markdown, images = images, title = title, knowledgeId = this.id, knowledgeRevision = revision, needsNaming = needsNaming, syncBaseline = baseline(), contentBlocks = contentBlocks)
+    text = markdown, images = images, title = title, knowledgeId = this.id, knowledgeRevision = revision, needsNaming = needsNaming, syncBaseline = baseline(), contentBlocks = contentBlocks, prerequisiteIds = prerequisiteIds)
 fun NoteBlock.hasContent() = if (contentBlocks.isNotEmpty()) contentBlocks.any { it.hasContent() } else if (kind == NoteBlockKind.IMAGES) images.isNotEmpty() else text.isNotBlank()
 
 object KnowledgeCodec {
@@ -108,17 +108,18 @@ object KnowledgeChanges {
                 require(title.isNotBlank()) { "请为第 ${index + 1} 个知识点填写名称" }
                 require(legacy || block.kind != NoteBlockKind.IMAGES || !block.needsNaming) { "请为第 ${index + 1} 个图片知识填写名称" }
                 val proposedId = block.knowledgeId ?: draftKnowledgeId(note.questionId, block.id)
+                val prerequisites = block.prerequisiteIds.distinct()
                 val at = next.indexOfFirst { it.id == proposedId }
                 val entry = if (at >= 0) {
                     val old = next[at]
-                    val changed = old.title != title || old.markdown != block.text || old.kind != block.kind || old.images != block.images || old.contentBlocks != block.contentBlocks
+                    val changed = old.title != title || old.markdown != block.text || old.kind != block.kind || old.images != block.images || old.contentBlocks != block.contentBlocks || old.prerequisiteIds != prerequisites
                     if (changed && (block.knowledgeId == null || block.knowledgeRevision != old.revision)) throw KnowledgeConflict(old.id)
-                    if (changed) old.copy(title = title, markdown = block.text, kind = block.kind, images = block.images, contentBlocks = block.contentBlocks, revision = old.revision + 1,
+                    if (changed) old.copy(title = title, markdown = block.text, kind = block.kind, images = block.images, contentBlocks = block.contentBlocks, prerequisiteIds = prerequisites, revision = old.revision + 1,
                         updatedAt = System.currentTimeMillis(), needsNaming = old.needsNaming && block.needsNaming && old.title == title).also { next[at] = it } else old
                 } else {
                     val id = proposedId
                     KnowledgeEntry(id = id, subjectId = subjectId, title = title, markdown = block.text, kind = block.kind, images = block.images,
-                        contentBlocks = block.contentBlocks, needsNaming = legacy && block.title.isBlank() && heading == null, libraryId = libraryId).also { e ->
+                        contentBlocks = block.contentBlocks, prerequisiteIds = prerequisites, needsNaming = legacy && block.title.isBlank() && heading == null, libraryId = libraryId).also { e ->
                         val existing = next.indexOfFirst { it.id == e.id }
                         if (existing < 0) next.add(e) else next[existing] = e
                     }
@@ -126,7 +127,10 @@ object KnowledgeChanges {
                 entry.toBlock(block.id)
             }
         }
-        if (!legacy) KnowledgeNames.validate(next)
+        if (!legacy) {
+            KnowledgeNames.validate(next)
+            KnowledgePrerequisites.validate(next)
+        }
         return Prepared(note.copy(blocks = blocks), next)
     }
     fun resolve(block: NoteBlock, entries: List<KnowledgeEntry>): NoteBlock =

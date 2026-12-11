@@ -123,14 +123,14 @@ class Learning220RepositoryTest {
         }
         val failing = QuizRepository(wrapped) { day }
         val before = failing.knowledgeReview; val activities = failing.activities.toList()
-        fail = true
+        failing.dbStore.failNextCommitForTest = true
         assertTrue(runCatching { failing.nextKnowledgeReview() }.isFailure)
         assertEquals(before, failing.knowledgeReview); assertEquals(before, restored().knowledgeReview)
         assertEquals(activities, restored().activities.toList())
         failing.nextKnowledgeReview()
         assertEquals(1L, restored().knowledgeReview!!.reviewedCount)
         val count = failing.knowledge.size
-        fail = true
+        failing.dbStore.failNextCommitForTest = true
         assertTrue(runCatching { failing.createKnowledge(section.libraryId, "失败录入", "正文", sectionId = section.id) }.isFailure)
         assertEquals(count, failing.knowledge.size); assertEquals(count, restored().knowledge.size)
         assertEquals(2, restored().dailyActivityBreakdown()[day]!!.knowledgeEntered)

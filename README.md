@@ -1,6 +1,6 @@
 # 主观题（Subjective Quiz）
 
-> 面向**主观题刷题**与**教材知识点图谱积累**的离线优先 Android 原生应用（Kotlin + Jetpack Compose Material 3，当前版本 **v2.11.0 / 392**，arm64 安装包仅 **14.2 MB**）。
+> 面向**主观题刷题**与**教材知识点图谱积累**的离线优先 Android 原生应用（Kotlin + Jetpack Compose Material 3，当前版本 **v2.12.0 / 393**，arm64 安装包仅 **14.2 MB**）。
 
 - **完全离线优先**：内置原生 SQLite（WAL + FTS5 全文索引）与离线 LaTeX 数学公式渲染，零账号、零广告、零云端强依赖；AI 知识匹配与描述查找仅在用户主动配置自有 API Key 后启用。
 - **下载安装**：前往仓库右侧 **Releases** 页面下载最新 `主观题-v*.apk`（支持 Android 8.0+ / `arm64-v8a`）。

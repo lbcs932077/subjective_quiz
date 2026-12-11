@@ -31,7 +31,8 @@ internal fun KnowledgeQuestionSection(
     onOpen: ((QuestionRef) -> Unit)?,
     onImage: (String) -> Unit,
     onRecordExample: () -> Unit,
-    onSetExample: ((QuestionRef) -> Unit)? = null
+    onSetExample: ((QuestionRef) -> Unit)? = null,
+    onManageExample: ((QuestionRef) -> Unit)? = null
 ) {
     val refs = repo.knowledgeReferences(entry.id)
     val examples = refs.filter { repo.isExampleBank(it.bankId) }
@@ -61,8 +62,11 @@ internal fun KnowledgeQuestionSection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
             ordinary.forEach { ref ->
                 val open: (() -> Unit)? = if (ref.question.isReady() && onOpen != null) ({ onOpen(ref) }) else null
+                val existingExample = repo.findExampleQuestion(entry.id, ref.question.prompt, ref.question.answer)
                 BoundQuestionRow(repo, ref, open,
-                    onSetExample = if (ref.question.isReady() && onSetExample != null) ({ onSetExample(ref) }) else null)
+                    onSetExample = if (ref.question.isReady() && onSetExample != null) ({ onSetExample(ref) }) else null,
+                    existingExample = existingExample,
+                    onManageExample = onManageExample)
             }
         }
         if (refs.isEmpty()) {

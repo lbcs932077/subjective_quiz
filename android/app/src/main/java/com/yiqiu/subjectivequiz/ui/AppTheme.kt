@@ -73,10 +73,11 @@ internal data class AppAccents(
     val mint: Color,
     val amber: Color,
     val rose: Color,
-    val success: Color = Color(0xFF2B8A6E)
+    val success: Color = Color(0xFF2B8A6E),
+    val teal: Color = Color(0xFF0F7F8C)
 )
 internal val LocalAppAccents = staticCompositionLocalOf {
-    AppAccents(Color(0xFF3E8E7E), Color(0xFFB27A35), Color(0xFFA34E70), Color(0xFF2B8A6E))
+    AppAccents(Color(0xFF3E8E7E), Color(0xFFB27A35), Color(0xFFA34E70), Color(0xFF2B8A6E), Color(0xFF0F7F8C))
 }
 
 /** Shifts a seed color's hue while preserving consistent chroma/value so every seed produces equally rich effects. */
@@ -109,12 +110,15 @@ internal fun accentAccents(seedColor: Int, dark: Boolean): AppAccents {
     val minusRoles = MaterialColors.getColorRoles(shiftSeedHue(seedColor, -38f, 0.92f), !dark)
     val baseAmber = if (dark) Color(0xFFE8BE7D) else Color(0xFFA9742E)
     val harmonizedAmber = androidx.compose.ui.graphics.lerp(baseAmber, primaryAccent, 0.10f)
+    val baseTeal = if (dark) Color(0xFF66CED9) else Color(0xFF0F7F8C)
+    val harmonizedTeal = androidx.compose.ui.graphics.lerp(baseTeal, primaryAccent, 0.10f)
     val success = if (dark) Color(0xFF7CD4B8) else Color(0xFF2B8A6E)
     return AppAccents(
         mint = Color(plusRoles.accent),
         amber = harmonizedAmber,
         rose = Color(minusRoles.accent),
-        success = success
+        success = success,
+        teal = harmonizedTeal
     )
 }
 

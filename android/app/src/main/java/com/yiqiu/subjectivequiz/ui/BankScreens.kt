@@ -378,7 +378,14 @@ internal fun BankScreen(repo: QuizRepository, bankId: String?, onBack: () -> Uni
                         }
                     }
                 }
-                if (qs.isEmpty()) item { EmptyMessage("没有匹配的题目。可以换个关键词试试。") }
+                if (qs.isEmpty()) item {
+                    EmptyMessage(
+                        if (search.isBlank()) {
+                            if (exampleMode) "还没有例题，可在知识点页或录题时将题目设为例题。"
+                            else "还没有题目，点击右上角开始录题。"
+                        } else "没有匹配的题目。可以换个关键词试试。"
+                    )
+                }
             }
         }
     }
