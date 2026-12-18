@@ -147,9 +147,12 @@ private fun KnowledgeDetail(repo: QuizRepository, entry: KnowledgeEntry, canGoBa
     var error by rememberSaveable(entry.id) { mutableStateOf("") }
     var saved by rememberSaveable(entry.id) { mutableStateOf(false) }
     var exampleId by rememberSaveable(entry.id) { mutableStateOf<String?>(null) }
+    var exampleBeforeCount by rememberSaveable(entry.id) { mutableIntStateOf(0) }
     var exampleCandidate by remember { mutableStateOf<QuestionRef?>(null) }
     var managingExample by remember { mutableStateOf<QuestionRef?>(null) }
     var viewingExample by remember { mutableStateOf<QuestionRef?>(null) }
+    var feedback by remember(entry.id) { mutableStateOf<FeedbackMessage?>(null) }
+    val haptics = LocalAppHaptics.current
     val context = LocalContext.current
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
@@ -179,14 +182,35 @@ private fun KnowledgeDetail(repo: QuizRepository, entry: KnowledgeEntry, canGoBa
         if (!dirty || save()) { focus.clearFocus(force = true); keyboard?.hide(); onBack() }
     }
     fun recordExample() {
-        if (!dirty || save()) exampleId = entry.id
+        if (!dirty || save()) {
+            exampleBeforeCount = repo.knowledgeReferences(entry.id).count { repo.isExampleBank(it.bankId) }
+            exampleId = entry.id
+        }
     }
     fun requestSetExample(ref: QuestionRef) {
         if (!dirty || save()) exampleCandidate = ref
     }
     SideEffect { onBackRequest(::back) }
     BackHandler { back() }
-    exampleId?.let { ExampleQuestionEditor(repo, it, onDismiss = { exampleId = null }) }
+    exampleId?.let { id ->
+        ExampleQuestionEditor(
+            repo = repo,
+            knowledgeId = id,
+            onDismiss = {
+                exampleId = null
+                val afterCount = repo.knowledgeReferences(id).count { repo.isExampleBank(it.bankId) }
+                val added = afterCount - exampleBeforeCount
+                if (added > 0) {
+                    haptics.confirm()
+                    feedback = FeedbackMessage(
+                        text = if (added == 1) "已录入 1 道例题" else "已录入 $added 道例题",
+                        tone = FeedbackTone.SUCCESS,
+                        detail = "当前共 $afterCount 道例题 · 已同步显示在关联题目首位"
+                    )
+                }
+            }
+        )
+    }
     managingExample?.let { exRef ->
         ExampleManageSheet(
             repo = repo,
@@ -197,9 +221,11 @@ private fun KnowledgeDetail(repo: QuizRepository, entry: KnowledgeEntry, canGoBa
                 runCatching { repo.removeExampleQuestion(liveRef.bankId, liveRef.question.id) }
                     .onSuccess {
                         managingExample = null
-                        android.widget.Toast.makeText(context, "已移除例题副本", android.widget.Toast.LENGTH_SHORT).show()
+                        haptics.confirm()
+                        feedback = FeedbackMessage(text = "已移除例题副本", tone = FeedbackTone.INFO)
                     }
                     .onFailure {
+                        haptics.reject()
                         android.widget.Toast.makeText(context, it.message ?: "移除例题副本失败", android.widget.Toast.LENGTH_LONG).show()
                     }
             },
@@ -218,11 +244,17 @@ private fun KnowledgeDetail(repo: QuizRepository, entry: KnowledgeEntry, canGoBa
                 exampleCandidate = null
                 runCatching { repo.setQuestionAsExample(entry.id, ref) }
                     .onSuccess { created ->
-                        android.widget.Toast.makeText(context,
-                            if (created != null) "已设为本知识点的例题" else "本题已是本知识点的例题",
-                            android.widget.Toast.LENGTH_SHORT).show()
+                        if (created != null) {
+                            haptics.confirm()
+                            feedback = FeedbackMessage(text = "已设为本知识点的例题", tone = FeedbackTone.SUCCESS)
+                        } else {
+                            feedback = FeedbackMessage(text = "本题已是本知识点的例题", tone = FeedbackTone.INFO)
+                        }
                     }
-                    .onFailure { android.widget.Toast.makeText(context, it.message ?: "设为例题失败", android.widget.Toast.LENGTH_LONG).show() }
+                    .onFailure {
+                        haptics.reject()
+                        android.widget.Toast.makeText(context, it.message ?: "设为例题失败", android.widget.Toast.LENGTH_LONG).show()
+                    }
             },
             onDismiss = { exampleCandidate = null }
         )
@@ -277,6 +309,7 @@ private fun KnowledgeDetail(repo: QuizRepository, entry: KnowledgeEntry, canGoBa
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(breadcrumb, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 2.dp))
+                    FeedbackBanner(message = feedback, onDismiss = { feedback = null })
                     if (editing) {
                         KnowledgeTitleEditor(title, { title = it; saved = false }, isError = title.isBlank())
                         KnowledgeBlocksEditor(content, { contentRaw = KnowledgeContentCodec.encode(it).toString(); saved = false }, onImage, "knowledge:${entry.id}")

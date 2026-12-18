@@ -40,6 +40,9 @@ class EditorDraftStore(private val context: Context) {
         )
     }.getOrNull()
 
+    private fun isModalExampleOrigin(origin: String): Boolean =
+        origin.startsWith("EXAMPLE:") || origin.startsWith("EXAMPLE_VIEW:")
+
     fun write(draft: EditorDraft, flush: Boolean = false): Boolean {
         val value = JSONObject().apply {
             put("bankId", draft.bankId)
@@ -54,7 +57,10 @@ class EditorDraftStore(private val context: Context) {
         }
         val id = draft.bankId + ":" + draft.question.id
         val all = JSONObject(prefs.getString(MAP, "{}").orEmpty()).put(id, value)
-        val edit = prefs.edit().putString(MAP, all.toString()).putString(ACTIVE, id).putString("active_learning_editor", "QUESTION").remove(KEY).remove("active_note_v7")
+        val edit = prefs.edit().putString(MAP, all.toString())
+        if (!isModalExampleOrigin(draft.origin)) {
+            edit.putString(ACTIVE, id).putString("active_learning_editor", "QUESTION").remove(KEY).remove("active_note_v7")
+        }
         if (flush) return edit.commit()
         edit.apply()
         return true
@@ -62,9 +68,16 @@ class EditorDraftStore(private val context: Context) {
 
     fun clear(bankId: String? = null, questionId: String? = null) {
         val all = JSONObject(prefs.getString(MAP, "{}").orEmpty())
-        val id = if (bankId != null && questionId != null) "$bankId:$questionId" else prefs.getString(ACTIVE, null)
+        val activeId = prefs.getString(ACTIVE, null)
+        val id = if (bankId != null && questionId != null) "$bankId:$questionId" else activeId
+        val removedOrigin = id?.let { all.optJSONObject(it)?.optString("origin").orEmpty() }.orEmpty()
         if (id != null) {all.optJSONObject(id)?.optJSONObject("question")?.optString("id")?.let {prefs.edit().remove("note_draft:$it").commit()};all.remove(id)}
-        val edit=prefs.edit().putString(MAP, all.toString()).remove(ACTIVE).remove(KEY).putString("active_learning_editor", "NONE")
+        val clearTopLevelActive = (bankId == null && questionId == null) ||
+            (id != null && id == activeId && !isModalExampleOrigin(removedOrigin))
+        val edit = prefs.edit().putString(MAP, all.toString())
+        if (clearTopLevelActive) {
+            edit.remove(ACTIVE).remove(KEY).putString("active_learning_editor", "NONE")
+        }
         questionId?.let {edit.remove("note_draft:$it")}
         check(edit.commit()) {"清理未保存内容失败，请重试"}
     }

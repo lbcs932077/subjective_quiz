@@ -1,3 +1,15 @@
+# 2.12.1（394）— 2026-12-18
+
+### 修复知识点录入例题后返回未同步状态的问题
+- **知识点编辑／录入页例题状态实时同步**：将 `KnowledgeWorkflow`（独立录入知识点、从知识详情点击「编辑」进入编辑页以及录入前置知识点）底部的静态引导卡升级为响应式 `KnowledgeExamplesCard`，实时读取当前知识点已关联的例题列表；从例题录入页保存并返回后，卡片立即由琥珀色「为这个知识点录一道例题」切换为翠绿色「已录入 N 道例题 · 已关联」状态，同时触发线性马达确认反馈与顶部内联成功横幅（`FeedbackBanner`），不再停留在未录入状态。
+- **例题条目直达查看、编辑与移除**：`KnowledgeExamplesCard` 内直接展示已录例题编号与题面摘要（自动保留 LaTeX 数学公式下标），点按任意条目即可打开 `ExampleManageSheet` 查看／编辑例题或确认移除副本，并支持通过「继续录入」按钮连续追加多道例题。
+- **知识详情页例题反馈与管理增强**：在 `KnowledgeDetail` 中录入、设为例题或移除例题后同步展示内联反馈横幅与实时例题计数；为 `KnowledgeQuestionSection` 内的 `ExampleQuestionCard` 补充「管理例题」快捷入口，与「练习此题」并列呈现。
+
+### 草稿隔离与目录刷新可靠性修复
+- **隔离弹窗例题编辑器的草稿状态**：`EditorDraftStore` 读写与清理 `EXAMPLE:*`、`EXAMPLE_VIEW:*` 弹窗例题草稿时不再覆盖外层顶级的 `active_learning_editor` 与 `ACTIVE` 指针，并统一 `ExampleQuestionViewerDialog` 的 `origin` 与 `draftOrigin`，彻底避免从知识点编辑页或录题页打开例题弹窗后破坏外层草稿恢复与滚动位置记录。
+- **修复知识目录页草稿卡片残留**：关闭知识详情弹窗后立即刷新 `KnowledgeDirectory` 的未完成草稿列表，避免在编辑并保存后目录顶部短暂残留「未完成录入」提示卡片。
+- **自动化测试覆盖**：新增 `examplePromptSummary` 单元测、弹窗草稿隔离仓库测及 `KnowledgeWorkflow` / `KnowledgeDetail` 录例题→返回同步→移除副本全流程 UI 端到端测试（共 168 项 JVM 单元测试与 141 项 Android 仪器化测试全部通过）。
+
 # 2.12.0（393）— 2026-12-11
 
 ### 前置知识点全入口覆盖与单条即时入库

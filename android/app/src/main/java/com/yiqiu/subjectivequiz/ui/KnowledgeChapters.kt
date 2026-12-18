@@ -49,12 +49,19 @@ internal fun KnowledgeQuestionSection(
             Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ExampleBadge()
-                Text("先看例题，再看其他关联题", style = MaterialTheme.typography.labelMedium,
+                Text("共 ${examples.size} 道例题 · 先看例题，再看其他关联题", style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             examples.forEach { ref ->
                 val open: (() -> Unit)? = if (ref.question.isReady() && onOpen != null) ({ onOpen(ref) }) else null
-                ExampleQuestionCard(repo, ref, onOpen = open, onImage = onImage, actionLabel = "练习此题")
+                ExampleQuestionCard(
+                    repo = repo,
+                    ref = ref,
+                    onOpen = open,
+                    onImage = onImage,
+                    actionLabel = "练习此题",
+                    onManage = onManageExample?.let { manage -> { manage(ref) } }
+                )
             }
         }
         if (ordinary.isNotEmpty()) {

@@ -53,6 +53,10 @@ internal fun KnowledgeWorkflow(repo:QuizRepository,libraryId:String?,sectionId:S
     var merging by rememberSaveable {mutableStateOf(false)}
     var browsingLibrary by rememberSaveable { mutableStateOf(false) }
     var exampleKnowledgeId by rememberSaveable { mutableStateOf<String?>(null) }
+    var exampleBeforeCount by rememberSaveable { mutableIntStateOf(0) }
+    var managingExample by remember { mutableStateOf<Pair<String, QuestionRef>?>(null) }
+    var viewingExample by remember { mutableStateOf<Pair<String, QuestionRef>?>(null) }
+    var exampleImage by rememberSaveable { mutableStateOf<String?>(null) }
     var error by rememberSaveable { mutableStateOf("") }
     var feedback by remember { mutableStateOf<FeedbackMessage?>(null) }
     var exitingToTab by rememberSaveable {mutableStateOf(false)}
@@ -113,11 +117,16 @@ internal fun KnowledgeWorkflow(repo:QuizRepository,libraryId:String?,sectionId:S
     if(current==null || boundaryId !in history) { LaunchedEffect(Unit) { onDismiss() }; return }
     val draft=current
     LaunchedEffect(draft.id,repo.knowledge.toList()) {if(draft.baseRevision!=null && repo.knowledge.firstOrNull {it.id==draft.id}?.revision!=draft.baseRevision)error="此知识已在其他位置修改或合并，输入已保留，请处理冲突"}
+    fun liveExamplesFor(id: String?): List<QuestionRef> =
+        id?.let { repo.resolveKnowledgeId(it) }
+            ?.let { resolved -> repo.knowledgeReferences(resolved).filter { repo.isExampleBank(it.bankId) } }
+            .orEmpty()
     fun recordExample() {
         checkpoint[0]?.invoke()
         if (!save(KnowledgeSaveAction.STAY)) return
         val savedId = repo.resolveKnowledgeId(draft.id) ?: return
         if (repo.knowledge.none { it.id == savedId }) { error = "知识点保存后方可录入例题"; return }
+        exampleBeforeCount = liveExamplesFor(savedId).size
         exampleKnowledgeId = savedId
     }
     val latestCheckpoint by rememberUpdatedState { checkpoint[0]?.invoke() }
@@ -135,7 +144,65 @@ internal fun KnowledgeWorkflow(repo:QuizRepository,libraryId:String?,sectionId:S
     val mergeTarget=ActiveKnowledgeMerge(draft.id,draft.title,draft.libraryId,{sources,versions->repo.mergeIntoKnowledgeDraft(draft.id,sources,versions);refresh()})
     if(merging) MergeKnowledgeChooser(repo,mergeTarget,{merging=false})
     if(browsingLibrary) CompositionLocalProvider(LocalKnowledgeMergeTarget provides mergeTarget) { KnowledgeBrowser(repo,null,{browsingLibrary=false;refresh()},initialLibraryId=draft.libraryId,initialSectionId=draft.sectionId,allLibraries=true,allowRecording=false) }
-    exampleKnowledgeId?.let { id -> ExampleQuestionEditor(repo, id, onDismiss = { exampleKnowledgeId = null }) }
+    exampleImage?.let { path -> FullImageDialog(path) { exampleImage = null } }
+    exampleKnowledgeId?.let { id ->
+        ExampleQuestionEditor(
+            repo = repo,
+            knowledgeId = id,
+            onDismiss = {
+                exampleKnowledgeId = null
+                val afterCount = liveExamplesFor(id).size
+                val added = afterCount - exampleBeforeCount
+                if (added > 0) {
+                    haptics.confirm()
+                    feedback = FeedbackMessage(
+                        text = if (added == 1) "已录入 1 道例题" else "已录入 $added 道例题",
+                        tone = FeedbackTone.SUCCESS,
+                        detail = "当前共 $afterCount 道例题 · 已同步更新到本知识点"
+                    )
+                }
+            }
+        )
+    }
+    managingExample?.let { (kid, exRef) ->
+        val title = repo.knowledge.firstOrNull { it.id == kid }?.title ?: draft.title
+        ExampleManageSheet(
+            repo = repo,
+            knowledgeTitle = title,
+            exampleRef = exRef,
+            onOpenExample = { liveRef ->
+                managingExample = null
+                viewingExample = kid to liveRef
+            },
+            onRemoveExample = { liveRef ->
+                runCatching { repo.removeExampleQuestion(liveRef.bankId, liveRef.question.id) }
+                    .onSuccess {
+                        managingExample = null
+                        haptics.confirm()
+                        val remaining = liveExamplesFor(kid).size
+                        feedback = FeedbackMessage(
+                            text = "已移除例题副本",
+                            tone = FeedbackTone.INFO,
+                            detail = if (remaining > 0) "当前还剩 $remaining 道例题" else "本知识点暂未录入例题"
+                        )
+                    }
+                    .onFailure {
+                        haptics.reject()
+                        error = it.message ?: "移除例题副本失败"
+                    }
+            },
+            onDismiss = { managingExample = null },
+            onImage = { exampleImage = it }
+        )
+    }
+    viewingExample?.let { (kid, exRef) ->
+        ExampleQuestionViewerDialog(
+            repo = repo,
+            knowledgeId = kid,
+            exampleRef = exRef,
+            onDismiss = { viewingExample = null }
+        )
+    }
     val selecting=selectingExisting
     if(selecting!=null) {
         val parent=store.read(selecting) ?: return
@@ -265,7 +332,15 @@ internal fun KnowledgeWorkflow(repo:QuizRepository,libraryId:String?,sectionId:S
                             if(blocks.all {it.entirelyEmpty()})Text("暂无内容，点击右上角编辑填写",color=MaterialTheme.colorScheme.onSurfaceVariant)
                             else KnowledgeBlocksContent(blocks,{image=it})
                         }
-                        ExampleRecordingCta(onClick = ::recordExample)
+                        val resolvedKnowledgeId = repo.resolveKnowledgeId(draft.id)
+                        val recordedExamples = liveExamplesFor(draft.id)
+                        KnowledgeExamplesCard(
+                            examples = recordedExamples,
+                            onRecordExample = ::recordExample,
+                            onInspectExample = { ref ->
+                                managingExample = (resolvedKnowledgeId ?: draft.id) to ref
+                            }
+                        )
                         if(error.isNotBlank()) {
                             Text(error,color=MaterialTheme.colorScheme.error)
                             if(draft.baseRevision!=null) {

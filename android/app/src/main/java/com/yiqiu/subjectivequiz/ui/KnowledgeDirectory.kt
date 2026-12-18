@@ -158,7 +158,7 @@ internal fun KnowledgeDirectory(repo: QuizRepository, initialLibraryId: String? 
     }
     SideEffect { onBackRequest?.invoke(::back); onDirtyChange?.invoke(false) }
     BackHandler(enabled = currentSubject != null || onDismiss != null || searching) { back() }
-    detail?.let { id -> KnowledgeBrowser(repo, null, { detail = null }, initialDetailId = id, detailOnly = true, allLibraries = true) }
+    detail?.let { id -> KnowledgeBrowser(repo, null, { detail = null; draftRevision++ }, initialDetailId = id, detailOnly = true, allLibraries = true) }
     deleting?.let { entry -> KnowledgeDeleteDialog(repo, entry, { deleting = null }, { deleting = null }) }
     placing?.let { entry -> KnowledgePlacementPicker(repo, entry.libraryId, entry.sectionId,
         onSelect = { _, chapter -> repo.placeKnowledge(entry.id, chapter); placing = null }, onDismiss = { placing = null }, allowedSubjectIds = setOfNotNull(entry.subjectId)) }
@@ -190,7 +190,7 @@ internal fun KnowledgeDirectory(repo: QuizRepository, initialLibraryId: String? 
     reviewImage?.let { path -> FullImageDialog(path) { reviewImage = null } }
     if (scopePicker) KnowledgeSearchScopePicker(repo, allowedSections, searchChapters,
         currentSection, subjectSections, onApply = { searchChapters = it; scopePicker = false }, onDismiss = { scopePicker = false }, currentChapter = currentChapter)
-    val savedDrafts=remember(currentSection,draftRevision) { draftStore.all().values.filter {it.sectionId==currentSection && it.parentKnowledgeId==null && it.returnToDraftId==null && !it.blank()}.sortedByDescending {it.updatedAt} }
+    val savedDrafts=remember(currentSection,draftRevision,detail) { draftStore.all().values.filter {it.sectionId==currentSection && it.parentKnowledgeId==null && it.returnToDraftId==null && !it.blank()}.sortedByDescending {it.updatedAt} }
     val accents = LocalAppAccents.current
     val title = currentSection?.let { id -> repo.knowledgeSections.firstOrNull { it.id == id }?.name } ?: currentChapter?.let { id -> repo.knowledgeChapters.firstOrNull { it.id == id }?.name }
         ?: currentLibrary?.let(repo::libraryName) ?: currentSubject?.let(repo::subjectPath) ?: "知识库"

@@ -200,4 +200,55 @@ class ExampleBankRepositoryTest {
         assertEquals(1, repo.banks.first { it.id == regularBank.id }.questions.size)
         assertEquals(2, repo.noteFor(q.id).blocks.size)
     }
+
+    @Test fun modalExampleDraftStorePreservesActiveKnowledgeAndQuestionEditors() {
+        val knowledge = repo.createKnowledge(section.libraryId, "例题草稿隔离", "正文", sectionId = section.id)
+        val exampleBank = repo.exampleBank(section.id)!!
+        val regularBank = repo.createBank("练习题库", subject.id, chapter.id, section.id)
+        val knowledgeStore = KnowledgeDraftStore(context)
+        val editorStore = EditorDraftStore(context)
+
+        val kDraft = KnowledgeEditorDraft.from(knowledge)
+        assertTrue(knowledgeStore.openRoot(kDraft))
+        assertEquals("KNOWLEDGE", knowledgeStore.activeType())
+
+        val exQuestion = question("1")
+        val exDraft = EditorDraft(
+            bankId = exampleBank.id,
+            question = exQuestion,
+            note = QuestionNote(exQuestion.id, listOf(knowledge.toBlock())),
+            dirty = true,
+            origin = "EXAMPLE:${knowledge.id}",
+            newQuestion = true
+        )
+        assertTrue(editorStore.write(exDraft, flush = true))
+        assertEquals("KNOWLEDGE", knowledgeStore.activeType())
+        assertEquals(exQuestion.id, editorStore.read(exampleBank.id, null, "EXAMPLE:${knowledge.id}")?.question?.id)
+
+        editorStore.clear(exampleBank.id, exQuestion.id)
+        assertEquals("KNOWLEDGE", knowledgeStore.activeType())
+        assertNull(editorStore.read(exampleBank.id, exQuestion.id, "EXAMPLE:${knowledge.id}"))
+
+        // Also ensure EXAMPLE_VIEW does not clobber an active regular question editor.
+        val normalQ = question("9")
+        assertTrue(
+            editorStore.write(
+                EditorDraft(regularBank.id, normalQ, QuestionNote(normalQ.id), dirty = true, origin = "BANK", newQuestion = true),
+                flush = true
+            )
+        )
+        assertEquals("QUESTION", knowledgeStore.activeType())
+        val viewQ = question("2")
+        assertTrue(
+            editorStore.write(
+                EditorDraft(exampleBank.id, viewQ, QuestionNote(viewQ.id), dirty = true, origin = "EXAMPLE_VIEW:${viewQ.id}", newQuestion = false),
+                flush = true
+            )
+        )
+        assertEquals("QUESTION", knowledgeStore.activeType())
+        assertEquals(normalQ.id, editorStore.read()?.question?.id)
+        editorStore.clear(exampleBank.id, viewQ.id)
+        assertEquals("QUESTION", knowledgeStore.activeType())
+        assertEquals(normalQ.id, editorStore.read()?.question?.id)
+    }
 }

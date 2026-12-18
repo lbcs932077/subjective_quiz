@@ -137,7 +137,8 @@ internal fun ExampleQuestionCard(
     onOpen: (() -> Unit)?,
     onImage: (String) -> Unit,
     modifier: Modifier = Modifier,
-    actionLabel: String = "查看题目"
+    actionLabel: String = "查看题目",
+    onManage: (() -> Unit)? = null
 ) {
     val accent = LocalAppAccents.current.amber
     val scheme = MaterialTheme.colorScheme
@@ -170,16 +171,33 @@ internal fun ExampleQuestionCard(
                 overflow = TextOverflow.Ellipsis
             )
             QuestionPreviewView(ref.question.prompt, onImage)
-            if (onOpen != null) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    AppOutlinedButton(
-                        onClick = onOpen,
-                        shape = ExampleStyle.shape,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
-                    ) {
-                        Text(actionLabel)
-                        Spacer(Modifier.width(4.dp))
-                        Icon(Icons.Default.ChevronRight, null, Modifier.size(17.dp))
+            if (onManage != null || onOpen != null) {
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (onManage != null) {
+                        AppTextButton(
+                            onClick = onManage,
+                            shape = ExampleStyle.shape,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Icon(Icons.Default.Tune, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("管理例题")
+                        }
+                    }
+                    if (onOpen != null) {
+                        AppOutlinedButton(
+                            onClick = onOpen,
+                            shape = ExampleStyle.shape,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                        ) {
+                            Text(actionLabel)
+                            Spacer(Modifier.width(4.dp))
+                            Icon(Icons.Default.ChevronRight, null, Modifier.size(17.dp))
+                        }
                     }
                 }
             }
@@ -350,6 +368,247 @@ internal fun ExampleRecordingCta(
                     color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             ExampleActionButton(actionLabel, onClick, enabled = enabled, compact = true)
+        }
+    }
+}
+
+internal fun examplePromptSummary(prompt: QuestionContent): String {
+    val textLine = prompt.markdownText()
+        .lineSequence()
+        .map { line ->
+            line.trim()
+                .replace(Regex("^#{1,6}\\s+"), "")
+                .replace(Regex("^>\\s*"), "")
+                .replace(Regex("^[-*+]\\s+"), "")
+                .replace("**", "")
+                .replace("__", "")
+                .replace("`", "")
+                .trim()
+        }
+        .firstOrNull { it.isNotBlank() }
+    if (textLine != null) return textLine
+    val imageCount = prompt.editBlocks().allImages().size
+    return if (imageCount > 0) "图片题面（共 $imageCount 张）" else "例题内容"
+}
+
+/**
+ * Live state-aware example section for KnowledgeWorkflow (standalone recording & editing).
+ * Automatically reflects recorded examples upon returning from ExampleQuestionEditor and allows
+ * direct inspection/editing/removal or recording additional examples.
+ */
+@Composable
+internal fun KnowledgeExamplesCard(
+    examples: List<QuestionRef>,
+    onRecordExample: () -> Unit,
+    onInspectExample: (QuestionRef) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    val accents = LocalAppAccents.current
+    val amber = accents.amber
+    val success = accents.success
+    val scheme = MaterialTheme.colorScheme
+    val effects = LocalEffects.current
+    val haptics = LocalAppHaptics.current
+    val animDur = effects.duration(AppMotion.state)
+    val colorSpec = if (animDur == 0) snap<Color>() else tween(animDur)
+    val hasExamples = examples.isNotEmpty()
+    val modeKey = if (hasExamples) "HAS_EXAMPLES" else "EMPTY"
+
+    val startBg by animateColorAsState(
+        if (hasExamples) lerp(amber, success, .55f).copy(alpha = .14f)
+        else amber.copy(alpha = if (enabled) .075f else .035f),
+        colorSpec, label = "知识例题卡片底色"
+    )
+    val endBg by animateColorAsState(
+        if (hasExamples) lerp(scheme.surfaceContainerLow, success, .05f).copy(alpha = .94f)
+        else scheme.surfaceContainerLow.copy(alpha = .86f),
+        colorSpec, label = "知识例题卡片尾色"
+    )
+    val borderColor by animateColorAsState(
+        if (hasExamples) success.copy(alpha = .50f) else amber.copy(alpha = if (enabled) .32f else .15f),
+        colorSpec, label = "知识例题卡片描边"
+    )
+    val leadColor by animateColorAsState(
+        if (hasExamples) success else amber,
+        colorSpec, label = "知识例题卡片主色"
+    )
+    val iconScale by animateFloatAsState(
+        if (hasExamples) 1.06f else 1f,
+        if (animDur == 0) snap() else AppMotion.bounceSpring,
+        label = "知识例题图标弹性"
+    )
+    val shape = RoundedCornerShape(22.dp)
+    val stripeBrush = Brush.verticalGradient(
+        if (hasExamples) listOf(success, amber.copy(alpha = .55f))
+        else listOf(amber.copy(alpha = .65f), amber.copy(alpha = .22f))
+    )
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (animDur == 0) Modifier else Modifier.animateContentSize(spring(dampingRatio = .78f, stiffness = 540f)))
+            .testTag("knowledge-examples-card:$modeKey"),
+        shape = shape,
+        color = Color.Transparent,
+        border = BorderStroke(if (hasExamples) 1.35.dp else 1.dp, borderColor)
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(Brush.linearGradient(listOf(startBg, endBg)), shape)
+                .drawBehind {
+                    drawRect(brush = stripeBrush, size = Size(4.dp.toPx(), size.height))
+                }
+                .padding(start = 16.dp, end = 13.dp, top = 12.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    Modifier
+                        .size(38.dp)
+                        .graphicsLayer { scaleX = iconScale; scaleY = iconScale }
+                        .background(leadColor.copy(alpha = if (hasExamples) .20f else .15f), RoundedCornerShape(12.dp))
+                        .border(.75.dp, leadColor.copy(alpha = .32f), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AnimatedContent(
+                        targetState = hasExamples,
+                        transitionSpec = {
+                            if (animDur == 0) fadeIn(snap()) togetherWith fadeOut(snap())
+                            else (fadeIn(tween(180)) + scaleIn(initialScale = .78f, animationSpec = AppMotion.bounceSpring)) togetherWith fadeOut(tween(110))
+                        },
+                        label = "知识例题状态图标"
+                    ) { recorded ->
+                        Icon(
+                            imageVector = if (recorded) Icons.Default.CheckCircle else Icons.Default.Lightbulb,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                            tint = leadColor
+                        )
+                    }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            if (hasExamples) "已录入 ${examples.size} 道例题" else "为这个知识点录一道例题",
+                            modifier = Modifier.align(Alignment.CenterVertically),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (hasExamples) {
+                            Surface(
+                                modifier = Modifier.align(Alignment.CenterVertically),
+                                shape = AppButtonStyle.pillShape,
+                                color = success.copy(alpha = .17f),
+                                border = BorderStroke(.65.dp, success.copy(alpha = .36f))
+                            ) {
+                                Row(
+                                    Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(Icons.Default.CheckCircle, null, Modifier.size(11.dp), tint = success)
+                                    Text(
+                                        "已关联",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = success,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        if (hasExamples) "点击下方例题可查看、编辑或移除副本" else "录入后将同步展示在本知识点下",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                ExampleActionButton(
+                    label = if (hasExamples) "继续录入" else "录入例题",
+                    onClick = {
+                        haptics.tick()
+                        onRecordExample()
+                    },
+                    enabled = enabled,
+                    compact = true
+                )
+            }
+            if (hasExamples) {
+                Column(
+                    Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    examples.forEachIndexed { index, ref ->
+                        val numLabel = ref.question.number.ifBlank { "${index + 1}" }
+                        val summary = examplePromptSummary(ref.question.prompt)
+                        val rowShape = RoundedCornerShape(14.dp)
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(rowShape)
+                                .clickable(enabled = enabled, role = Role.Button) {
+                                    haptics.tick()
+                                    onInspectExample(ref)
+                                }
+                                .testTag("knowledge-example-item:${ref.question.id}"),
+                            shape = rowShape,
+                            color = scheme.surface.copy(alpha = .88f),
+                            border = BorderStroke(.85.dp, success.copy(alpha = .34f))
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    shape = AppButtonStyle.pillShape,
+                                    color = amber.copy(alpha = .15f),
+                                    border = BorderStroke(.7.dp, amber.copy(alpha = .32f))
+                                ) {
+                                    Text(
+                                        "例题 $numLabel",
+                                        Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = amber,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1
+                                    )
+                                }
+                                Text(
+                                    summary,
+                                    modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Icon(
+                                    Icons.Default.ChevronRight,
+                                    contentDescription = "查看或管理例题 $numLabel",
+                                    modifier = Modifier.size(17.dp),
+                                    tint = scheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -673,7 +932,7 @@ internal fun ExampleStatusCard(
                     }
                     when {
                         single != null && single.state is ExampleBindingState.Staged -> {
-                            val fg = if (amber.luminance() > .54f) Color(0xFF1F160A) else Color.White
+                            val fg = if (amber.luminance() > .44f) Color(0xFF1F160A) else Color.White
                             Surface(
                                 shape = ExampleStyle.shape,
                                 color = amber
@@ -894,7 +1153,7 @@ internal fun ExampleTargetsSheet(
                                     )
                                 }
                                 ExampleBindingState.Staged -> {
-                                    val fg = if (amber.luminance() > .54f) Color(0xFF1F160A) else Color.White
+                                    val fg = if (amber.luminance() > .44f) Color(0xFF1F160A) else Color.White
                                     Surface(shape = AppButtonStyle.pillShape, color = amber) {
                                         Text(
                                             "已标记",
@@ -1027,7 +1286,7 @@ internal fun ExampleManageSheet(
                 shape = AppButtonStyle.pillShape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = amber,
-                    contentColor = if (amber.luminance() > .54f) Color(0xFF1F160A) else Color.White
+                    contentColor = if (amber.luminance() > .44f) Color(0xFF1F160A) else Color.White
                 ),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -1076,7 +1335,7 @@ internal fun ExampleQuestionViewerDialog(
                 onBack = onDismiss,
                 onDone = onDismiss,
                 onImage = { image = it },
-                origin = "BANK",
+                origin = "EXAMPLE_VIEW:${live.question.id}",
                 exampleKnowledgeId = knowledgeId,
                 protectedKnowledgeIds = setOf(knowledgeId),
                 draftOrigin = "EXAMPLE_VIEW:${live.question.id}"

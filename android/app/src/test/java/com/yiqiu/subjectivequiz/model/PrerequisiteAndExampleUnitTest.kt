@@ -130,4 +130,21 @@ class PrerequisiteAndExampleUnitTest {
         assertEquals(2, reconciled.knowledgeRevision)
         assertEquals(emptyList<String>(), reconciled.prerequisiteIds)
     }
+
+    @Test
+    fun examplePromptSummaryExtractsCleanMarkdownOrImageFallback() {
+        val md = QuestionContent.Markdown("\n### **求极限** \$\\lim_{x\\to 0}\\frac{\\sin x}{x}\$\n第二行")
+        assertEquals("求极限 \$\\lim_{x\\to 0}\\frac{\\sin x}{x}\$", com.yiqiu.subjectivequiz.ui.examplePromptSummary(md))
+
+        val quote = QuestionContent.Blocks(listOf(KnowledgeContentBlock(text = "> 已知连续函数满足条件")))
+        assertEquals("已知连续函数满足条件", com.yiqiu.subjectivequiz.ui.examplePromptSummary(quote))
+
+        val images = QuestionContent.Images(
+            listOf(
+                QuestionImage(id = "1", localPath = "/a.png", order = 0),
+                QuestionImage(id = "2", localPath = "/b.png", order = 1)
+            )
+        )
+        assertEquals("图片题面（共 2 张）", com.yiqiu.subjectivequiz.ui.examplePromptSummary(images))
+    }
 }

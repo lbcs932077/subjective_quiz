@@ -1,6 +1,7 @@
 package com.yiqiu.subjectivequiz.ui
 
 import android.content.Context
+import android.os.Bundle
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
@@ -54,17 +55,82 @@ class ExampleUiTest {
     private fun visible(label: String) = nodes().any {
         it.isVisibleToUser && (it.text?.toString() == label || it.contentDescription?.toString() == label)
     }
+    private fun visibleContaining(fragment: String) = nodes().any {
+        it.isVisibleToUser && (it.text?.toString()?.contains(fragment) == true || it.contentDescription?.toString()?.contains(fragment) == true)
+    }
     private fun await(label: String) {
         val end = SystemClock.uptimeMillis() + 12000
         do { instrumentation.waitForIdleSync(); if (visible(label)) return; SystemClock.sleep(80) } while (SystemClock.uptimeMillis() < end)
         error("Timed out: $label")
     }
+    private fun awaitContaining(fragment: String) {
+        val end = SystemClock.uptimeMillis() + 12000
+        do { instrumentation.waitForIdleSync(); if (visibleContaining(fragment)) return; SystemClock.sleep(80) } while (SystemClock.uptimeMillis() < end)
+        error("Timed out containing: $fragment; visible=" + nodes().filter { it.isVisibleToUser }.map { "${it.text}/${it.contentDescription}" })
+    }
+    private fun scrollToLabel(label: String) {
+        if (visible(label)) return
+        for (action in listOf(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) {
+            repeat(12) {
+                if (!visible(label)) {
+                    nodes().filter { it.isVisibleToUser && it.isScrollable }.forEach { it.performAction(action) }
+                    instrumentation.waitForIdleSync(); SystemClock.sleep(100)
+                }
+            }
+            if (visible(label)) return
+        }
+    }
+    private fun scrollToContaining(fragment: String) {
+        if (visibleContaining(fragment)) return
+        for (action in listOf(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) {
+            repeat(12) {
+                if (!visibleContaining(fragment)) {
+                    nodes().filter { it.isVisibleToUser && it.isScrollable }.forEach { it.performAction(action) }
+                    instrumentation.waitForIdleSync(); SystemClock.sleep(100)
+                }
+            }
+            if (visibleContaining(fragment)) return
+        }
+    }
     private fun click(label: String) {
+        scrollToLabel(label)
         await(label)
         var target = nodes().first { it.isVisibleToUser && (it.text?.toString() == label || it.contentDescription?.toString() == label) }
         while (!target.isClickable) target = target.parent ?: error("Cannot click $label")
         assertTrue(target.performAction(AccessibilityNodeInfo.ACTION_CLICK))
         instrumentation.waitForIdleSync(); SystemClock.sleep(250)
+    }
+    private fun clickContaining(fragment: String) {
+        scrollToContaining(fragment)
+        awaitContaining(fragment)
+        var target = nodes().first {
+            it.isVisibleToUser && (it.text?.toString()?.contains(fragment) == true || it.contentDescription?.toString()?.contains(fragment) == true)
+        }
+        while (!target.isClickable) target = target.parent ?: error("Cannot click containing $fragment")
+        assertTrue(target.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        instrumentation.waitForIdleSync(); SystemClock.sleep(250)
+    }
+    private fun fillNextBlankMarkdownField(anchorLabel: String, text: String) {
+        scrollToLabel(anchorLabel)
+        await(anchorLabel)
+        val end = SystemClock.uptimeMillis() + 10000
+        while (SystemClock.uptimeMillis() < end) {
+            val editable = nodes().firstOrNull {
+                it.isVisibleToUser && it.isEditable && it.text.isNullOrBlank()
+            }
+            if (editable != null) {
+                assertTrue(editable.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+                }))
+                instrumentation.waitForIdleSync(); SystemClock.sleep(150)
+                return
+            }
+            nodes().filter { it.isVisibleToUser && it.isScrollable }.forEach {
+                it.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            }
+            instrumentation.waitForIdleSync(); SystemClock.sleep(100)
+        }
+        error("Timed out finding blank editable field after $anchorLabel")
     }
 
     @Test fun bankManagerPinsTheExampleBankForItsSection() {
@@ -211,6 +277,86 @@ class ExampleUiTest {
             assertTrue(exampleAt >= 0 && ordinaryAt >= 0 && exampleAt < ordinaryAt)
             click("录入例题")
             assertTrue(record)
+        }
+    }
+
+    @Test fun knowledgeWorkflowSyncsExampleStatusAfterRecordingAndRemoval() {
+        val draftStore = com.yiqiu.subjectivequiz.state.KnowledgeDraftStore(context)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity -> activity.setContent { AppTheme {
+                KnowledgeWorkflow(
+                    repo = repo,
+                    libraryId = section.libraryId,
+                    sectionId = section.id,
+                    origin = "LIBRARY:${section.libraryId}",
+                    existingKnowledgeId = knowledge.id,
+                    onDismiss = {},
+                    onSaved = {}
+                )
+            } } }
+            scrollToLabel("录入例题")
+            await("为这个知识点录一道例题")
+            assertEquals("KNOWLEDGE", draftStore.activeType())
+            click("录入例题")
+
+            await("记录一道例题")
+            assertEquals("KNOWLEDGE", draftStore.activeType())
+            fillNextBlankMarkdownField("题面", "求函数的定义域示例")
+            fillNextBlankMarkdownField("参考答案", "定义域为 x > 0")
+            click("保存并返回")
+
+            scrollToLabel("继续录入")
+            await("已录入 1 道例题")
+            await("已关联")
+            scrollToContaining("求函数的定义域示例")
+            awaitContaining("例题 1")
+            awaitContaining("求函数的定义域示例")
+            assertEquals("KNOWLEDGE", draftStore.activeType())
+            assertEquals(1, repo.knowledgeReferences(knowledge.id).count { repo.isExampleBank(it.bankId) })
+
+            clickContaining("求函数的定义域示例")
+            await("移除例题副本")
+            click("移除例题副本")
+            await("确认移除")
+            click("确认移除")
+
+            scrollToLabel("为这个知识点录一道例题")
+            await("为这个知识点录一道例题")
+            await("录入例题")
+            assertEquals(0, repo.knowledgeReferences(knowledge.id).count { repo.isExampleBank(it.bankId) })
+        }
+    }
+
+    @Test fun knowledgeDetailSyncsExampleStatusAfterRecordingAndAllowsManagement() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity -> activity.setContent { AppTheme {
+                KnowledgeBrowser(repo, null, {}, initialDetailId = knowledge.id, allLibraries = true, detailOnly = true)
+            } } }
+            scrollToLabel("录入例题")
+            await("还没有关联题目")
+            click("录入例题")
+
+            await("记录一道例题")
+            fillNextBlankMarkdownField("题面", "详情页新录例题题面")
+            fillNextBlankMarkdownField("参考答案", "详情页新录例题答案")
+            click("保存并返回")
+
+            scrollToLabel("关联题目 (1)")
+            await("关联题目 (1)")
+            scrollToLabel("管理例题")
+            await("管理例题")
+            assertEquals(1, repo.knowledgeReferences(knowledge.id).count { repo.isExampleBank(it.bankId) })
+
+            click("管理例题")
+            await("移除例题副本")
+            click("移除例题副本")
+            await("确认移除")
+            click("确认移除")
+
+            scrollToLabel("还没有关联题目")
+            await("关联题目 (0)")
+            await("还没有关联题目")
+            assertEquals(0, repo.knowledgeReferences(knowledge.id).count { repo.isExampleBank(it.bankId) })
         }
     }
 }

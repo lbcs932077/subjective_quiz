@@ -53,7 +53,8 @@ internal fun QuestionEditor(repo: QuizRepository, bankId: String?, existing: Que
         val seeded = exampleKnowledgeId?.let { kid -> repo.knowledge.firstOrNull { it.id == kid }?.toBlock() }
         repo.noteFor(id).let { note -> if (note.blocks.isEmpty() && seeded != null) note.copy(blocks = listOf(seeded)) else note }
     }
-    var viewing by rememberSaveable(existing?.id) {mutableStateOf(existing!=null && origin=="BANK")}
+    val viewingOrigin = origin == "BANK" || origin.startsWith("EXAMPLE_VIEW:")
+    var viewing by rememberSaveable(existing?.id) {mutableStateOf(existing!=null && viewingOrigin)}
     val scroll = rememberScrollState()
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
@@ -74,7 +75,7 @@ internal fun QuestionEditor(repo: QuizRepository, bankId: String?, existing: Que
     var resetToken by rememberSaveable { mutableStateOf(0) }
     var draftId by rememberSaveable(existing?.id) { mutableStateOf(initial?.id ?: UUID.randomUUID().toString()) }
     var draftNote by rememberSaveable(existing?.id, stateSaver = NoteSaver) { mutableStateOf(recovered?.note ?: seedNote(draftId)) }
-    var showingNote by rememberSaveable { mutableStateOf(recovered?.showingNote==true && !(existing!=null && origin=="BANK")) }
+    var showingNote by rememberSaveable { mutableStateOf(recovered?.showingNote==true && !(existing!=null && viewingOrigin)) }
     var choosingKnowledge by rememberSaveable { mutableStateOf(false) }
     var choosingKnowledgeForExample by rememberSaveable { mutableStateOf(false) }
     var showingExampleTargets by rememberSaveable { mutableStateOf(false) }
