@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.yiqiu.subjectivequiz.model.DemoireMode
 import com.yiqiu.subjectivequiz.model.ScanFilter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -201,5 +202,105 @@ class ImageProcessorTest {
         val second = android.graphics.BitmapFactory.decodeFile(reprocessed.localPath)
         assertTrue("Preview and direct processing use the same pixel pipeline", expected.sameAs(second))
         second.recycle(); actual.recycle(); expected.recycle(); preview.recycle(); loaded.recycle()
+    }
+
+    @Test fun screenDemoireReducesChromaAndPeriodicLumaMoireWhilePreservingTextAndRecipe() {
+        val w = 640
+        val h = 800
+        val clean = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val corrupted = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val cleanPx = IntArray(w * h)
+        val moirePx = IntArray(w * h)
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val base = 236
+                cleanPx[y * w + x] = Color.rgb(base, base, base)
+                val lumaRipple = (28.0 * kotlin.math.sin(2.0 * kotlin.math.PI * (x * 0.085 + y * 0.045))).toInt()
+                val chromaR = (26.0 * kotlin.math.sin(2.0 * kotlin.math.PI * (x * 0.022 - y * 0.016))).toInt()
+                val chromaG = (26.0 * kotlin.math.sin(2.0 * kotlin.math.PI * (x * 0.022 - y * 0.016) + 2.094)).toInt()
+                val chromaB = (26.0 * kotlin.math.sin(2.0 * kotlin.math.PI * (x * 0.022 - y * 0.016) + 4.188)).toInt()
+                moirePx[y * w + x] = Color.rgb(
+                    (base + lumaRipple + chromaR).coerceIn(0, 255),
+                    (base + lumaRipple + chromaG).coerceIn(0, 255),
+                    (base + lumaRipple + chromaB).coerceIn(0, 255)
+                )
+            }
+        }
+        clean.setPixels(cleanPx, 0, w, 0, 0, w, h)
+        corrupted.setPixels(moirePx, 0, w, 0, 0, w, h)
+
+        val drawContent: (Bitmap) -> Unit = { bmp ->
+            val c = Canvas(bmp)
+            val textPaint = Paint().apply { color = Color.rgb(20, 24, 30); strokeWidth = 7f; isAntiAlias = true }
+            for (y in 180..620 step 72) c.drawLine(90f, y.toFloat(), 540f, y.toFloat(), textPaint)
+            val blueInk = Paint().apply { color = Color.rgb(30, 105, 220); strokeWidth = 10f; isAntiAlias = true }
+            c.drawLine(90f, 680f, 540f, 680f, blueInk)
+        }
+        drawContent(clean)
+        drawContent(corrupted)
+
+        val stdOut = ScreenDemoire.apply(corrupted, DemoireMode.STANDARD)
+        val strongOut = ScreenDemoire.apply(corrupted, DemoireMode.STRONG)
+
+        fun backgroundRmse(bmp: Bitmap): Double {
+            var sumSq = 0.0
+            var count = 0
+            // Measure on pure screen background region (y in 40..140, away from text lines)
+            for (y in 40 until 140) {
+                for (x in 40 until w - 40) {
+                    val p = bmp.getPixel(x, y)
+                    val c = clean.getPixel(x, y)
+                    val dr = Color.red(p) - Color.red(c)
+                    val dg = Color.green(p) - Color.green(c)
+                    val db = Color.blue(p) - Color.blue(c)
+                    sumSq += (dr * dr + dg * dg + db * db) / 3.0
+                    count++
+                }
+            }
+            return kotlin.math.sqrt(sumSq / count)
+        }
+
+        val rawErr = backgroundRmse(corrupted)
+        val stdErr = backgroundRmse(stdOut)
+        val strongErr = backgroundRmse(strongOut)
+        assertTrue("Expected STANDARD ($stdErr) << raw ($rawErr)", stdErr < rawErr * 0.55)
+        assertTrue("Expected STRONG ($strongErr) << raw ($rawErr)", strongErr < rawErr * 0.45)
+
+        // Verify printed dark text stroke remains crisp & dark (high contrast)
+        val strokePixel = strongOut.getPixel(300, 180)
+        assertTrue("Text stroke must stay dark, got red=${Color.red(strokePixel)}", Color.red(strokePixel) < 80)
+
+        // Verify vivid blue ink retains distinct blue channel dominance
+        val inkPixel = stdOut.getPixel(300, 680)
+        assertTrue("Blue ink should remain blue (B=${Color.blue(inkPixel)}, R=${Color.red(inkPixel)})",
+            Color.blue(inkPixel) - Color.red(inkPixel) > 80)
+
+        // Verify processAndSave + QuestionJsonCodec round-trip & non-untouched behavior
+        val file = saveToCache(corrupted, "screen-moire-sample.png")
+        val saved = ImageProcessor.processAndSave(
+            context = context,
+            uri = Uri.fromFile(file),
+            corners = ImageProcessor.fullFrameNormalized(),
+            scan = false,
+            rotationQuarterTurns = 0,
+            filter = ScanFilter.ORIGINAL,
+            demoire = DemoireMode.STANDARD
+        )
+        assertTrue("Demoired image must be written as PNG (not skipped as untouched)", saved.localPath.endsWith(".png"))
+        val recipe = org.json.JSONObject(requireNotNull(saved.editRecipe))
+        assertEquals("STANDARD", recipe.getString("demoire"))
+        val parsed = com.yiqiu.subjectivequiz.state.QuestionJsonCodec.parseImages(
+            org.json.JSONArray().put(
+                org.json.JSONObject()
+                    .put("id", saved.id)
+                    .put("localPath", saved.localPath)
+                    .put("scanFilter", saved.scanFilter.name)
+                    .put("editRecipe", saved.editRecipe)
+            )
+        )
+        assertEquals(1, parsed.size)
+        assertEquals(saved.editRecipe, parsed.single().editRecipe)
+
+        clean.recycle(); corrupted.recycle(); stdOut.recycle(); strongOut.recycle()
     }
 }

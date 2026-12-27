@@ -11,8 +11,8 @@ android {
 
     defaultConfig {
         applicationId = "com.yiqiu.subjectivequiz"
-        versionCode = 395
-        versionName = "2.13.0"
+        versionCode = 396
+        versionName = "2.14.0"
         minSdk = 26
         targetSdk = 34
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

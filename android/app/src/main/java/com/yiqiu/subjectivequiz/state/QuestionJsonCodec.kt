@@ -260,7 +260,7 @@ object QuestionJsonCodec {
             for (i in 0 until array.length()) {
                 val j = array.optJSONObject(i) ?: continue
                 require(!j.has("originalPath") || j.isNull("originalPath") || j.opt("originalPath") is String && j.getString("originalPath").isNotBlank()) {"原图路径格式无效"}
-                j.optionalId("editRecipe")?.let {raw->val recipe=JSONObject(raw);require(recipe.opt("scan") is Boolean && recipe.getInt("rotation") in 0..3){"图片处理参数无效"};ScanFilter.valueOf(recipe.getString("filter"));val points=recipe.getJSONArray("corners");require(points.length()==4);for(n in 0..3){val point=points.getJSONObject(n);require(point.getDouble("x") in 0.0..1.0 && point.getDouble("y") in 0.0..1.0){"图片裁剪参数无效"}}}
+                j.optionalId("editRecipe")?.let {raw->val recipe=JSONObject(raw);require(recipe.opt("scan") is Boolean && recipe.getInt("rotation") in 0..3){"图片处理参数无效"};ScanFilter.valueOf(recipe.getString("filter"));if(recipe.has("demoire") && !recipe.isNull("demoire")) DemoireMode.valueOf(recipe.getString("demoire"));val points=recipe.getJSONArray("corners");require(points.length()==4);for(n in 0..3){val point=points.getJSONObject(n);require(point.getDouble("x") in 0.0..1.0 && point.getDouble("y") in 0.0..1.0){"图片裁剪参数无效"}}}
 
                 val path = sequenceOf("localPath", "dataUrl", "dataUri", "src", "url")
                     .map { j.optString(it) }.firstOrNull { it.isNotBlank() }.orEmpty()

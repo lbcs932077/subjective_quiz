@@ -34,6 +34,17 @@ enum class ScanFilter(val label: String) {
     BLACK_WHITE("黑白")
 }
 
+enum class DemoireMode(val label: String) {
+    OFF("关闭"),
+    STANDARD("标准"),
+    STRONG("强力");
+
+    companion object {
+        fun fromNameOrDefault(name: String?): DemoireMode =
+            entries.firstOrNull { it.name == name } ?: OFF
+    }
+}
+
 enum class QuestionStatus {
     READY,
     NEEDS_ANSWER

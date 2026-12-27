@@ -12,6 +12,7 @@ import com.docshot.cv.applyFilter
 import com.docshot.cv.detectDocument
 import com.docshot.cv.rectify
 import com.yiqiu.subjectivequiz.state.StorageNames
+import com.yiqiu.subjectivequiz.model.DemoireMode
 import com.yiqiu.subjectivequiz.model.QuestionImage
 import com.yiqiu.subjectivequiz.model.ScanFilter
 import org.opencv.android.Utils
@@ -97,13 +98,27 @@ object ImageProcessor {
         ScanFilter.BLACK_WHITE -> applyFilter(source, PostProcessFilter.BLACK_WHITE)
     }
 
+    /** Runs optional screen-demoiré before document scan filtering so moiré waves never bake into B&W scans. */
+    fun applyProcessing(source: Bitmap, filter: ScanFilter, demoire: DemoireMode = DemoireMode.OFF): Bitmap {
+        val demoired = if (demoire != DemoireMode.OFF) ScreenDemoire.apply(source, demoire) else source
+        val filtered = try {
+            applyScanFilter(demoired, filter)
+        } catch (e: Exception) {
+            if (demoired !== source) demoired.recycle()
+            throw e
+        }
+        if (demoired !== source && demoired !== filtered) demoired.recycle()
+        return filtered
+    }
+
     fun processAndSave(
         context: Context,
         uri: Uri,
         corners: List<NormalizedPoint>,
         scan: Boolean,
         rotationQuarterTurns: Int,
-        filter: ScanFilter
+        filter: ScanFilter,
+        demoire: DemoireMode = DemoireMode.OFF
     ): QuestionImage {
         require(!scan || validCorners(corners)) { "请将四角调整为不交叉的四边形" }
         var bitmap = load(context, uri, WORKING_MAX_SIDE)
@@ -114,13 +129,20 @@ object ImageProcessor {
             if (rotated !== bitmap) bitmap.recycle()
             bitmap = rotated
         }
-        val filtered = applyScanFilter(bitmap, filter)
+        val filtered = applyProcessing(bitmap, filter, demoire)
         if (filtered !== bitmap) bitmap.recycle()
-        return try { savePrepared(context, uri, filtered, corners, scan, filter,editRecipe=org.json.JSONObject().put("rotation",turns).put("scan",scan).put("filter",filter.name).put("corners",org.json.JSONArray().apply{corners.forEach {put(org.json.JSONObject().put("x",it.x).put("y",it.y))}}).toString()) } finally { filtered.recycle() }
+        val recipe = org.json.JSONObject()
+            .put("rotation", turns)
+            .put("scan", scan)
+            .put("filter", filter.name)
+            .put("demoire", demoire.name)
+            .put("corners", org.json.JSONArray().apply { corners.forEach { put(org.json.JSONObject().put("x", it.x).put("y", it.y)) } })
+            .toString()
+        return try { savePrepared(context, uri, filtered, corners, scan, filter, editRecipe = recipe, demoire = demoire) } finally { filtered.recycle() }
     }
 
     /** Saves exactly the preview pixels; geometry never runs the document filter a second time. */
-    fun savePrepared(context: Context, uri: Uri, prepared: Bitmap, corners: List<NormalizedPoint>, scan: Boolean, filter: ScanFilter, originalPath:String?=null, editRecipe:String?=null,retainOriginal:Boolean=true): QuestionImage {
+    fun savePrepared(context: Context, uri: Uri, prepared: Bitmap, corners: List<NormalizedPoint>, scan: Boolean, filter: ScanFilter, originalPath:String?=null, editRecipe:String?=null,retainOriginal:Boolean=true, demoire: DemoireMode = DemoireMode.OFF): QuestionImage {
         require(validCorners(corners)) { "请将四角调整为不交叉的四边形" }
         var bitmap = prepared.copy(Bitmap.Config.ARGB_8888, false)
         try {
@@ -160,7 +182,7 @@ object ImageProcessor {
                 while(true){val n=input.read(buffer);if(n<0)break;total+=n;require(total<=128L*1024*1024){"原图超过备份单文件上限"};out.write(buffer,0,n)}
             }}}catch(e:Exception){target.delete();throw e}
         }
-        val untouched=!scan && filter==ScanFilter.ORIGINAL && editRecipe?.let {org.json.JSONObject(it).optInt("rotation")==0}!=false && corners==fullFrameNormalized()
+        val untouched=!scan && filter==ScanFilter.ORIGINAL && demoire==DemoireMode.OFF && editRecipe?.let {val r=org.json.JSONObject(it); r.optInt("rotation")==0 && DemoireMode.fromNameOrDefault(r.optString("demoire"))==DemoireMode.OFF}!=false && corners==fullFrameNormalized()
         val file=if(untouched) original else dir.resolve("$id.png").also {f -> f.outputStream().use {check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)){"图片保存失败"}}}
         return QuestionImage(id = id, localPath = file.absolutePath, sourceName = displayName(context, uri), width = if(untouched)BitmapFactory.Options().apply{inJustDecodeBounds=true;BitmapFactory.decodeFile(file.path,this)}.outWidth else bitmap.width, height = if(untouched)BitmapFactory.Options().apply{inJustDecodeBounds=true;BitmapFactory.decodeFile(file.path,this)}.outHeight else bitmap.height, sizeBytes = file.length(), originalPath=if(retainOriginal)original.path else null,editRecipe=editRecipe,scanFilter = filter)
         } finally { bitmap.recycle() }

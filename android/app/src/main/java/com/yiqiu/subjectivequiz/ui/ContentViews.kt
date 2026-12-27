@@ -258,6 +258,26 @@ fun EditableImageList(
                                         color = MaterialTheme.colorScheme.onSecondaryContainer
                                     )
                                 }
+                                val demoireMode = remember(image.editRecipe) {
+                                    image.editRecipe?.let { raw ->
+                                        runCatching { DemoireMode.fromNameOrDefault(org.json.JSONObject(raw).optString("demoire")) }.getOrDefault(DemoireMode.OFF)
+                                    } ?: DemoireMode.OFF
+                                }
+                                if (demoireMode != DemoireMode.OFF) {
+                                    val teal = LocalAppAccents.current.teal
+                                    Surface(
+                                        shape = AppButtonStyle.pillShape,
+                                        color = teal.copy(alpha = .14f),
+                                        border = BorderStroke(.65.dp, teal.copy(alpha = .34f))
+                                    ) {
+                                        Text(
+                                            if (demoireMode == DemoireMode.STRONG) "去摩尔纹·强力" else "去摩尔纹",
+                                            Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = teal
+                                        )
+                                    }
+                                }
                                 val w = image.width ?: 0
                                 val h = image.height ?: 0
                                 if (w > 0 && h > 0) {
