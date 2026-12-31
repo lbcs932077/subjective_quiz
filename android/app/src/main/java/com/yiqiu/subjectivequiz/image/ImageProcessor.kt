@@ -9,6 +9,8 @@ import android.os.Build
 import android.provider.OpenableColumns
 import com.docshot.cv.PostProcessFilter
 import com.docshot.cv.applyFilter
+import com.docshot.cv.applyScreenDemoireBW
+import com.docshot.cv.applyScreenDemoireEnhanced
 import com.docshot.cv.detectDocument
 import com.docshot.cv.rectify
 import com.yiqiu.subjectivequiz.state.StorageNames
@@ -98,11 +100,22 @@ object ImageProcessor {
         ScanFilter.BLACK_WHITE -> applyFilter(source, PostProcessFilter.BLACK_WHITE)
     }
 
-    /** Runs optional screen-demoiré before document scan filtering so moiré waves never bake into B&W scans. */
+    /**
+     * Runs optional screen-demoiré before document scan filtering.
+     * When demoiré is enabled, B&W uses morphological background normalization + Sauvola thresholding
+     * (and skips pre-threshold sharpening) so faint curved moiré waves never bake into black speckles.
+     */
     fun applyProcessing(source: Bitmap, filter: ScanFilter, demoire: DemoireMode = DemoireMode.OFF): Bitmap {
-        val demoired = if (demoire != DemoireMode.OFF) ScreenDemoire.apply(source, demoire) else source
+        if (demoire == DemoireMode.OFF) return applyScanFilter(source, filter)
+        val sharpenStrokes = filter != ScanFilter.BLACK_WHITE
+        val demoired = ScreenDemoire.apply(source, demoire, sharpenStrokes = sharpenStrokes)
         val filtered = try {
-            applyScanFilter(demoired, filter)
+            when (filter) {
+                ScanFilter.ORIGINAL -> demoired
+                ScanFilter.ENHANCED -> applyScreenDemoireEnhanced(demoired)
+                ScanFilter.GRAYSCALE -> grayscale(demoired)
+                ScanFilter.BLACK_WHITE -> applyScreenDemoireBW(demoired, strong = demoire == DemoireMode.STRONG)
+            }
         } catch (e: Exception) {
             if (demoired !== source) demoired.recycle()
             throw e

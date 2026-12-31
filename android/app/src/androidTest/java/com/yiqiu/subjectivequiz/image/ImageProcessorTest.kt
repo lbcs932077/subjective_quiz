@@ -303,4 +303,108 @@ class ImageProcessorTest {
 
         clean.recycle(); corrupted.recycle(); stdOut.recycle(); strongOut.recycle()
     }
+
+    @Test fun screenDemoireEliminatesCurvedConcentricMoireInColorAndBlackWhite() {
+        val w = 720
+        val h = 540
+        val clean = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val corrupted = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val cleanPx = IntArray(w * h)
+        val moirePx = IntArray(w * h)
+
+        for (y in 0 until h) {
+            val ny = (y - h * 0.56) / (h * 0.5)
+            for (x in 0 until w) {
+                val nx = (x - w * 0.48) / (w * 0.5)
+                val base = (242.0 - 18.0 * (nx * nx * 0.35 + ny * ny * 0.35)).toInt().coerceIn(200, 248)
+                cleanPx[y * w + x] = Color.rgb(base, base, base)
+
+                // Curved concentric/hyperbolic optical perspective moiré (the pattern global FFT misses)
+                val rCurved = kotlin.math.sqrt((nx * 1.15) * (nx * 1.15) + (ny * 0.85) * (ny * 0.85) + 0.04)
+                val phaseMain = 2.0 * kotlin.math.PI * (12.0 * rCurved + 2.6 * nx * ny + 2.0 * ny)
+                val phaseCross = 2.0 * kotlin.math.PI * (18.0 * (nx * 0.72 + ny * 0.69) + 3.5 * (nx * nx - 0.5 * ny * ny))
+                val lumaWave = 16.0 * kotlin.math.sin(phaseMain) +
+                    8.5 * kotlin.math.sin(2.0 * phaseMain + 0.4) +
+                    6.5 * kotlin.math.sin(phaseCross)
+                val cR = 11.0 * kotlin.math.sin(phaseMain * 0.55 + 0.8)
+                val cG = 11.0 * kotlin.math.sin(phaseMain * 0.55 + 2.9)
+                val cB = 11.0 * kotlin.math.sin(phaseMain * 0.55 + 5.0)
+                moirePx[y * w + x] = Color.rgb(
+                    (base + lumaWave + cR).toInt().coerceIn(0, 255),
+                    (base + lumaWave + cG).toInt().coerceIn(0, 255),
+                    (base + lumaWave + cB).toInt().coerceIn(0, 255)
+                )
+            }
+        }
+        clean.setPixels(cleanPx, 0, w, 0, 0, w, h)
+        corrupted.setPixels(moirePx, 0, w, 0, 0, w, h)
+
+        val drawNotes: (Bitmap) -> Unit = { bmp ->
+            val c = Canvas(bmp)
+            val box = Paint().apply { color = Color.rgb(24, 26, 30); style = Paint.Style.STROKE; strokeWidth = 4f; isAntiAlias = true }
+            c.drawRect(160f, 60f, 560f, 108f, box)
+            val text = Paint().apply { color = Color.rgb(22, 24, 28); textSize = 36f; isAntiAlias = true; strokeWidth = 3f }
+            c.drawText("front  rear  (front+1)%MAXSIZE", 95f, 225f, text)
+            c.drawText("enqueue: (rear+1)%MAXSIZE", 115f, 325f, text)
+            val redInk = Paint().apply { color = Color.rgb(212, 34, 34); strokeWidth = 6f; isAntiAlias = true }
+            c.drawLine(110f, 415f, 340f, 415f, redInk)
+        }
+        drawNotes(clean)
+        drawNotes(corrupted)
+
+        val colorOut = ImageProcessor.applyProcessing(corrupted, ScanFilter.ORIGINAL, DemoireMode.STRONG)
+        val bwOff = ImageProcessor.applyProcessing(corrupted, ScanFilter.BLACK_WHITE, DemoireMode.OFF)
+        val bwStrong = ImageProcessor.applyProcessing(corrupted, ScanFilter.BLACK_WHITE, DemoireMode.STRONG)
+        val enhancedStrong = ImageProcessor.applyProcessing(corrupted, ScanFilter.ENHANCED, DemoireMode.STRONG)
+
+        // 1. Color mode must strongly suppress curved concentric moiré in empty background band (y in 445..520)
+        fun bgRmse(bmp: Bitmap): Double {
+            var sumSq = 0.0
+            var n = 0
+            for (y in 445 until 520) {
+                for (x in 40 until w - 40) {
+                    val p = bmp.getPixel(x, y)
+                    val c = clean.getPixel(x, y)
+                    val dr = Color.red(p) - Color.red(c)
+                    val dg = Color.green(p) - Color.green(c)
+                    val db = Color.blue(p) - Color.blue(c)
+                    sumSq += (dr * dr + dg * dg + db * db) / 3.0
+                    n++
+                }
+            }
+            return kotlin.math.sqrt(sumSq / n)
+        }
+        val rawErr = bgRmse(corrupted)
+        val cleanErr = bgRmse(colorOut)
+        assertTrue("Curved moiré color RMSE ($cleanErr) must be < 45% of raw ($rawErr)", cleanErr < rawErr * 0.45)
+
+        // Red ink stroke must stay vivid red in Color mode
+        val redPx = colorOut.getPixel(220, 415)
+        assertTrue("Red ink should retain saturation (R=${Color.red(redPx)}, B=${Color.blue(redPx)})",
+            Color.red(redPx) - Color.blue(redPx) > 90)
+
+        // 2. B&W + Demoiré STRONG must eliminate curved moiré stipples in background (<0.5% black vs >10% raw)
+        fun blackRatioInBg(bmp: Bitmap): Double {
+            var dark = 0
+            var n = 0
+            for (y in 445 until 520) {
+                for (x in 40 until w - 40) {
+                    if (Color.red(bmp.getPixel(x, y)) < 128) dark++
+                    n++
+                }
+            }
+            return dark.toDouble() / n
+        }
+        val rawBwNoise = blackRatioInBg(bwOff)
+        val cleanBwNoise = blackRatioInBg(bwStrong)
+        assertTrue("Raw B&W should show heavy curved moiré noise ($rawBwNoise)", rawBwNoise > 0.10)
+        assertTrue("Demoired B&W background noise ($cleanBwNoise) must be < 0.5%", cleanBwNoise < 0.005)
+
+        // Diagram box stroke must stay solid black in B&W + Demoiré STRONG
+        assertTrue("Diagram border must stay crisp black in B&W", Color.red(bwStrong.getPixel(360, 60)) < 40)
+        assertEquals(w, enhancedStrong.width)
+        assertEquals(h, enhancedStrong.height)
+
+        clean.recycle(); corrupted.recycle(); colorOut.recycle(); bwOff.recycle(); bwStrong.recycle(); enhancedStrong.recycle()
+    }
 }

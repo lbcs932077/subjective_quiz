@@ -291,3 +291,177 @@ private fun correctColor(source: Bitmap): Bitmap {
     Log.d(TAG, "correctColor (gradient): %.1f ms (targetMean=%.1f)".format(ms, targetMean))
     return result
 }
+
+/**
+ * Screen-demoiré-aware B&W document binarization combining:
+ * 1. Downsampled morphological-closing illumination division (flattens screen vignetting & waves
+ *    without washing out genuinely dark header banners or dark-mode screens).
+ * 2. Exact O(N) Sauvola adaptive thresholding (Sauvola & Pietikäinen, Pattern Recognition 2000)
+ *    with a low-contrast background floor so faint curved moiré remnants NEVER turn into black stipples.
+ */
+fun applyScreenDemoireBW(source: Bitmap, strong: Boolean): Bitmap {
+    val start = System.nanoTime()
+    val w = source.width
+    val h = source.height
+
+    val rgba = Mat()
+    val gray8u = Mat()
+    val grayF = Mat()
+    val dsGray = Mat()
+    val dsClosed = Mat()
+    val bgUp = Mat()
+    val normF = Mat()
+    val meanF = Mat()
+    val sqF = Mat()
+    val meanSqF = Mat()
+    val varF = Mat()
+    val stdF = Mat()
+    val binary = Mat(h, w, CvType.CV_8U)
+
+    return try {
+        Utils.bitmapToMat(source, rgba)
+        Imgproc.cvtColor(rgba, gray8u, Imgproc.COLOR_RGBA2GRAY)
+        gray8u.convertTo(grayF, CvType.CV_32F)
+
+        // Check histogram quantiles to distinguish light-background screens vs dark-mode screens
+        val total = w * h
+        val hist = IntArray(256)
+        val grayBytes = ByteArray(total)
+        gray8u.get(0, 0, grayBytes)
+        for (b in grayBytes) hist[b.toInt() and 0xFF]++
+
+        fun percentile(frac: Double): Int {
+            val target = (total * frac).toInt().coerceIn(0, total - 1)
+            var acc = 0
+            for (v in 0..255) {
+                acc += hist[v]
+                if (acc > target) return v
+            }
+            return 255
+        }
+
+        val p50 = percentile(0.50)
+        val p75 = percentile(0.75)
+        val isDarkScreen = p50 < 100
+
+        if (!isDarkScreen) {
+            // Morphological closing on 0.25x image bridges text strokes and captures smooth screen background
+            val dsW = maxOf(16, w / 4)
+            val dsH = maxOf(16, h / 4)
+            Imgproc.resize(grayF, dsGray, Size(dsW.toDouble(), dsH.toDouble()), 0.0, 0.0, Imgproc.INTER_AREA)
+            val closeK = ((minOf(dsW, dsH) * 0.055).toInt().coerceIn(9, 17)) or 1
+            val closeKernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(closeK.toDouble(), closeK.toDouble()))
+            try {
+                Imgproc.morphologyEx(dsGray, dsClosed, Imgproc.MORPH_CLOSE, closeKernel)
+            } finally {
+                closeKernel.release()
+            }
+            Imgproc.GaussianBlur(dsClosed, dsClosed, Size(0.0, 0.0), 2.8)
+            Imgproc.resize(dsClosed, bgUp, Size(w.toDouble(), h.toDouble()), 0.0, 0.0, Imgproc.INTER_LINEAR)
+
+            // Floor background at max(85, p75 * 0.62) so dark header banners stay dark instead of blowing out
+            val bgFloor = maxOf(85.0, p75 * 0.62)
+            Core.max(bgUp, Scalar(bgFloor), bgUp)
+            Core.divide(grayF, bgUp, normF, 248.0)
+            Core.min(normF, Scalar(255.0), normF)
+            Core.max(normF, Scalar(0.0), normF)
+        } else {
+            grayF.copyTo(normF)
+        }
+
+        // Exact O(N) Sauvola local mean and standard deviation via boxFilter
+        val win = ((minOf(w, h) * 0.045).toInt().coerceIn(25, 65)) or 1
+        val winSize = Size(win.toDouble(), win.toDouble())
+        Imgproc.boxFilter(normF, meanF, CvType.CV_32F, winSize)
+        Core.multiply(normF, normF, sqF)
+        Imgproc.boxFilter(sqF, meanSqF, CvType.CV_32F, winSize)
+        Core.multiply(meanF, meanF, varF)
+        Core.subtract(meanSqF, varF, varF)
+        Core.max(varF, Scalar(0.0), varF)
+        Core.sqrt(varF, stdF)
+
+        val normBuf = FloatArray(total)
+        val meanBuf = FloatArray(total)
+        val stdBuf = FloatArray(total)
+        val outBuf = ByteArray(total)
+        normF.get(0, 0, normBuf)
+        meanF.get(0, 0, meanBuf)
+        stdF.get(0, 0, stdBuf)
+
+        val k = if (isDarkScreen) 0.16f else if (strong) 0.28f else 0.22f
+        val cFloor = if (isDarkScreen) 10f else if (strong) 18f else 13f
+        for (i in 0 until total) {
+            val m = meanBuf[i]
+            val s = stdBuf[i]
+            val sauvola = m * (1f + k * (s / 128f - 1f))
+            val threshold = minOf(sauvola, m - cFloor)
+            outBuf[i] = if (normBuf[i] > threshold) 255.toByte() else 0.toByte()
+        }
+        binary.put(0, 0, outBuf)
+
+        val result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        Utils.matToBitmap(binary, result)
+        val ms = (System.nanoTime() - start) / 1_000_000.0
+        Log.d(TAG, "applyScreenDemoireBW(strong=$strong, dark=$isDarkScreen): %.1f ms".format(ms))
+        result
+    } finally {
+        rgba.release()
+        gray8u.release()
+        grayF.release()
+        dsGray.release()
+        dsClosed.release()
+        bgUp.release()
+        normF.release()
+        meanF.release()
+        sqF.release()
+        meanSqF.release()
+        varF.release()
+        stdF.release()
+        binary.release()
+    }
+}
+
+/**
+ * Screen-demoiré-aware Enhanced filter: smooth lighting correction + gentle CLAHE (clipLimit=1.35)
+ * so text and diagrams pop without re-amplifying subtle screen background shading.
+ */
+fun applyScreenDemoireEnhanced(source: Bitmap): Bitmap {
+    val corrected = correctColor(source)
+    val rgba = Mat()
+    val bgr = Mat()
+    val lab = Mat()
+    val channels = mutableListOf<Mat>()
+    val enhancedL = Mat()
+    val mergedLab = Mat()
+    val resultBgr = Mat()
+    val resultRgba = Mat()
+    return try {
+        Utils.bitmapToMat(corrected, rgba)
+        Imgproc.cvtColor(rgba, bgr, Imgproc.COLOR_RGBA2BGR)
+        Imgproc.cvtColor(bgr, lab, Imgproc.COLOR_BGR2Lab)
+        Core.split(lab, channels)
+
+        val clahe = Imgproc.createCLAHE(1.35, Size(8.0, 8.0))
+        clahe.apply(channels[0], enhancedL)
+        channels[0].release()
+        channels[0] = enhancedL
+
+        Core.merge(channels, mergedLab)
+        Imgproc.cvtColor(mergedLab, resultBgr, Imgproc.COLOR_Lab2BGR)
+        Imgproc.cvtColor(resultBgr, resultRgba, Imgproc.COLOR_BGR2RGBA)
+
+        val result = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+        Utils.matToBitmap(resultRgba, result)
+        result
+    } finally {
+        corrected.recycle()
+        rgba.release()
+        bgr.release()
+        lab.release()
+        channels.forEach { if (it !== enhancedL) it.release() }
+        enhancedL.release()
+        mergedLab.release()
+        resultBgr.release()
+        resultRgba.release()
+    }
+}

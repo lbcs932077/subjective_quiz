@@ -348,7 +348,7 @@ private fun ScanScreenContent(uri: Uri, onCancel: () -> Unit, onComplete: (Quest
                                 }
                             }
                             Text(
-                                "拍摄手机／平板屏幕时开启，自动消除彩纹与周期波纹并保留文字锐度",
+                                "拍摄手机／平板屏幕时开启，局部频域＋多尺度消除弯曲波纹与彩纹，配合黑白扫描更干净",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
