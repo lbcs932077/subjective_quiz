@@ -40,18 +40,30 @@ import java.io.File
 
 @Composable
 internal fun MeScreen(repo: QuizRepository, onSettings: () -> Unit, onFavorites: () -> Unit = {}, onKnowledgeFavorites: () -> Unit = {}) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(UiSpacing.page), verticalArrangement = Arrangement.spacedBy(UiSpacing.section)) {
+    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + LocalBottomBarClearance.current
+    val readyCount by remember(repo) {
+        derivedStateOf { repo.banks.sumOf { b -> b.questions.count { it.isReady() } } }
+    }
+    val pendingCount by remember(repo) {
+        derivedStateOf { repo.banks.sumOf { b -> b.questions.count { !it.isReady() } } }
+    }
+    val knowledgeCount by remember(repo) {
+        derivedStateOf { repo.knowledge.size }
+    }
+    val breakdown = remember(repo.activities.size, repo.activities.lastOrNull()) {
+        repo.dailyActivityBreakdown()
+    }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(start = UiSpacing.page, end = UiSpacing.page, top = UiSpacing.page, bottom = UiSpacing.page + bottomInset),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("我的", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text("把每一次积累，留在这里", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            Text("我的", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             AppBarIconAction(Icons.Default.Settings, "设置", onSettings)
         }
         ProfileCard(repo)
-        val statistics = listOf("可练习" to repo.banks.sumOf { b -> b.questions.count { it.isReady() } },
-            "待补全" to repo.banks.sumOf { b -> b.questions.count { !it.isReady() } }, "知识点" to repo.knowledge.size)
+        val statistics = listOf("可练习" to readyCount, "待补全" to pendingCount, "知识点" to knowledgeCount)
         Box(Modifier.fillMaxWidth()) {
             val accessibleRows = LocalDensity.current.fontScale >= 1.3f || statistics.any { it.second >= 10000 }
             if (accessibleRows) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -60,13 +72,12 @@ internal fun MeScreen(repo: QuizRepository, onSettings: () -> Unit, onFavorites:
                 statistics.forEach { (label, value) -> StatCard(label, value, Modifier.weight(1f).fillMaxHeight()) }
             }
         }
-        SectionTitle("学习概览", "每一份积累，都有迹可循")
+        SectionTitle("学习概览")
         GlassCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(UiSpacing.cardRadius)) {
-            ContributionHeatmap(repo.dailyActivityBreakdown(), Modifier
+            ContributionHeatmap(breakdown, Modifier
                 .background(Brush.verticalGradient(listOf(MaterialTheme.colorScheme.primary.copy(alpha = .035f), Color.Transparent)))
                 .padding(18.dp))
         }
-        Spacer(Modifier.height(8.dp))
     }
 }
 
@@ -123,7 +134,6 @@ internal fun ProfileCard(repo: QuizRepository) {
                             fontWeight = FontWeight.Bold,
                             color = if (repo.profileName.isBlank()) scheme.onSurfaceVariant else scheme.onSurface)
                     }
-                    Text("点击头像或名字，打造你的学习档案", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
             }

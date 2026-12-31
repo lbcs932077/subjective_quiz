@@ -55,7 +55,7 @@ internal fun ExampleQuestionEditor(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        SheetWindowEffect(MaterialTheme.colorScheme.background, fillWindow = true)
+        PageWindowEffect(MaterialTheme.colorScheme.background)
         GlassScene(Modifier.fillMaxSize(), background = repo.profileBackground) {
             val target = bankId
             if (target == null) {

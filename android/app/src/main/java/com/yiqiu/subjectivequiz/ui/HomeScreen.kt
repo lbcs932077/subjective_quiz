@@ -37,10 +37,24 @@ internal fun HomeScreen(repo: QuizRepository, onRecord: () -> Unit, onPractice: 
     onFavorites: () -> Unit, onKnowledgeFavorites: () -> Unit, onKnowledgeReview: () -> Unit, onRecordKnowledge: () -> Unit) {
     val context = LocalContext.current
     val accents = LocalAppAccents.current
-    val questionDraft = com.yiqiu.subjectivequiz.state.EditorDraftStore(context).read()
-    val knowledgeDraft = com.yiqiu.subjectivequiz.state.KnowledgeDraftStore(context).read()
+    val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    var draftEpoch by remember { mutableIntStateOf(0) }
+    DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) draftEpoch++
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    val hasQuestionDraft = remember(draftEpoch, repo.banks.size) {
+        com.yiqiu.subjectivequiz.state.EditorDraftStore(context).read() != null
+    }
+    val hasKnowledgeDraft = remember(draftEpoch, repo.knowledge.size) {
+        com.yiqiu.subjectivequiz.state.KnowledgeDraftStore(context).read() != null
+    }
+    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + LocalBottomBarClearance.current
     LazyColumn(Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = UiSpacing.page, end = UiSpacing.page, top = 14.dp, bottom = 28.dp),
+        contentPadding = PaddingValues(start = UiSpacing.page, end = UiSpacing.page, top = 14.dp, bottom = 24.dp + bottomInset),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         if (repo.subjects.isEmpty()) item {
             AppCard(Modifier.fillMaxWidth()) {
@@ -61,8 +75,8 @@ internal fun HomeScreen(repo: QuizRepository, onRecord: () -> Unit, onPractice: 
         }
         item { HomeSectionTitle("积累新知", Modifier.padding(top = 4.dp)) }
         item { HomeActionPair(
-            { m, compact -> HomeAction("录入题目", if (questionDraft != null) "继续录题草稿" else "通过题目学习", Icons.Default.PostAdd, m, onRecord, compact, accents.rose, activeBadge = if (questionDraft != null) "有草稿" else null) },
-            { m, compact -> HomeAction("录入知识点", if (knowledgeDraft != null) "继续知识点草稿" else "选择小节录入", KnowledgeIcon, m, onRecordKnowledge, compact, accents.mint, activeBadge = if (knowledgeDraft != null) "有草稿" else null) }) }
+            { m, compact -> HomeAction("录入题目", if (hasQuestionDraft) "继续录题草稿" else "通过题目学习", Icons.Default.PostAdd, m, onRecord, compact, accents.rose, activeBadge = if (hasQuestionDraft) "有草稿" else null) },
+            { m, compact -> HomeAction("录入知识点", if (hasKnowledgeDraft) "继续知识点草稿" else "选择小节录入", KnowledgeIcon, m, onRecordKnowledge, compact, accents.mint, activeBadge = if (hasKnowledgeDraft) "有草稿" else null) }) }
         item { HomeSectionTitle("巩固与复习", Modifier.padding(top = 4.dp)) }
         item { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             CatalogRow("错题本", "${repo.wrongBook.size} 道错题", onWrong, leadingIcon = Icons.Default.HistoryEdu, accent = accents.rose)
@@ -119,7 +133,8 @@ internal fun StatCard(label: String, value: Int, modifier: Modifier, horizontal:
 @Composable
 internal fun HomeAction(title: String, subtitle: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit,
     compact: Boolean = false, accent: Color = MaterialTheme.colorScheme.primary, activeBadge: String? = null) {
-    AppCard(modifier.pressFeedback().clickable(role = Role.Button, onClick = onClick)) {
+    val haptics = LocalAppHaptics.current
+    AppCard(modifier.pressFeedback().clickable(role = Role.Button) { haptics.tick(); onClick() }) {
         val scheme = MaterialTheme.colorScheme
         val actionIcon: @Composable () -> Unit = {
             Surface(shape = RoundedCornerShape(15.dp), color = accent.copy(alpha = .15f),

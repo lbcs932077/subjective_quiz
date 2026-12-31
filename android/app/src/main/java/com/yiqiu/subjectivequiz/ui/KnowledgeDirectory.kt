@@ -184,7 +184,7 @@ internal fun KnowledgeDirectory(repo: QuizRepository, initialLibraryId: String? 
     editComposite?.let { CompositeSubjectDialog(repo, it, { editComposite = null }, { editComposite = null; manageSubject = null }) }
     manageSubject?.let { s -> SubjectManageDialog(repo, s, onEditComposite = { editComposite = it }, onDismiss = { manageSubject = null }) }
     if (settings) AiSettingsSheet(repo) { settings = false }
-    if (reviewing) KnowledgeSheet(onDismissRequest = { reviewing = false }) {
+    if (reviewing) FullScreenPageDialog(repo, onDismissRequest = { reviewing = false }) {
         KnowledgeReviewScreen(repo, { reviewing = false }, { reviewImage = it }, initialLibrary = currentLibrary)
     }
     reviewImage?.let { path -> FullImageDialog(path) { reviewImage = null } }
@@ -294,9 +294,12 @@ internal fun KnowledgeDirectory(repo: QuizRepository, initialLibraryId: String? 
             }, modifier = Modifier.fillMaxWidth()) { Text(if (associating) "正在关联…" else "关联所选（${picked.size}）") }
         }
     }) { p ->
+        val extraBottom = if (onAdd == null && onDismiss == null) {
+            WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + LocalBottomBarClearance.current
+        } else 0.dp
         PageEntrance("$currentSubject:$currentLibrary:$currentChapter:$currentSection", Modifier.padding(p).consumeWindowInsets(p).fillMaxSize(), transition = navTransition) {
         listStates.SaveableStateProvider("$currentSubject:$currentLibrary:$currentChapter:$currentSection:${query.isNotBlank() || aiMode}") {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(AppLayout.page), verticalArrangement = Arrangement.spacedBy(AppLayout.gap)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = AppLayout.page, end = AppLayout.page, top = AppLayout.page, bottom = AppLayout.page + extraBottom), verticalArrangement = Arrangement.spacedBy(AppLayout.gap)) {
             if (currentSubject == null && query.isBlank()) {
                 val list = repo.subjects.filter { repo.isComposite(it.id) == composite && (subjectId == null || it.id == subjectId) }
                 items(list, key = { "subject:" + it.id }) { s -> Box(Modifier.animateItemPlacement(tween(LocalEffects.current.duration(240)))) {
@@ -408,15 +411,18 @@ internal fun LibraryEntryPreview(repo: QuizRepository, entry: KnowledgeEntry, on
         tween(LocalEffects.current.duration(AppMotion.state)), label = "知识点选中")
     val favoriteColor by animateColorAsState(if (repo.isKnowledgeFavorite(entry.id)) scheme.primary else scheme.onSurfaceVariant,
         tween(LocalEffects.current.duration(AppMotion.state)), label = "知识点收藏")
+    val haptics = LocalAppHaptics.current
+    val refs by remember(repo, entry.id) { derivedStateOf { repo.knowledgeReferences(entry.id) } }
+    val examples by remember(repo, entry.id) { derivedStateOf { refs.count { repo.isExampleBank(it.bankId) } } }
+    val isFav by remember(repo, entry.id) { derivedStateOf { repo.isKnowledgeFavorite(entry.id) } }
     KnowledgeSwipe(entry.id, onDelete) {
         AppCard(Modifier.fillMaxWidth().pressFeedback().testTag("knowledge-card:${entry.id}")
-            .semantics { contentDescription = "知识点 ${entry.title}" }.combinedClickable(role = Role.Button, onClick = onOpen, onLongClick = onOrganize),
+            .semantics { contentDescription = "知识点 ${entry.title}" }.combinedClickable(role = Role.Button, onClick = { haptics.tick(); onOpen() }, onLongClick = onOrganize?.let { org -> { haptics.heavy(); org() } }),
             colors = if (selected != null) CardDefaults.cardColors(containerColor = selectionColor) else null) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (selected != null) Checkbox(selected || alreadySelected, onCheckedChange = onSelected, enabled = !alreadySelected, modifier = Modifier.semantics { contentDescription = "选择知识点 ${entry.title}" })
-                    MarkdownTitle(entry.title, Modifier.weight(1f), onClick = onOpen, identity = entry.id)
-                    val isFav = repo.isKnowledgeFavorite(entry.id)
+                    MarkdownTitle(entry.title, Modifier.weight(1f), onClick = { haptics.tick(); onOpen() }, identity = entry.id)
                     AppIconButton(
                         icon = if (isFav) KnowledgeFavoriteIcon else Icons.Default.StarOutline,
                         contentDescription = "收藏知识点 ${entry.title}",
@@ -426,8 +432,6 @@ internal fun LibraryEntryPreview(repo: QuizRepository, entry: KnowledgeEntry, on
                     )
                     if (onOrganize != null) AppIconButton(Icons.Default.MoreVert, "整理知识点 ${entry.title}", onOrganize)
                 }
-                val refs = repo.knowledgeReferences(entry.id)
-                val examples = refs.count { repo.isExampleBank(it.bankId) }
                 val location = libraryPath(repo.knowledgeLibraries, entry.libraryId) + if (showChapterPath) repo.knowledgeSections.firstOrNull { it.id == entry.sectionId }?.let { section -> " / " + repo.subjectChapters.firstOrNull { it.id == section.chapterId }?.name.orEmpty() + " / ${section.name}" }.orEmpty() else ""
                 Text("${refs.size} 道关联题 · ${examples} 道例题 · $location", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
                 if (alreadySelected) Surface(shape = RoundedCornerShape(8.dp), color = scheme.primaryContainer) {

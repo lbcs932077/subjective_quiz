@@ -30,7 +30,7 @@ internal fun LinkedPracticeHost(repo: QuizRepository, sessionId: String, onDismi
     }
     Dialog(onDismissRequest = { if (page == "practice") close() else page = "practice" },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        EyeComfortWindowEffect()
+        PageWindowEffect(androidx.compose.material3.MaterialTheme.colorScheme.background)
         CompositionLocalProvider(LocalLinkedPracticeParent provides sessionId) {
         GlassScene(Modifier.fillMaxSize(), background = repo.profileBackground) {
             val session = repo.practiceFor(sessionId)

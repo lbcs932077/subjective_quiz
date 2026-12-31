@@ -1,9 +1,11 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 package com.yiqiu.subjectivequiz.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.layout.ContentScale
@@ -99,13 +101,13 @@ internal fun KnowledgeBrowser(repo: QuizRepository, subjectId: String?, onDismis
                 selectedIds = selectedIds, onAdd = onAdd, closeOnAdd = closeOnAdd, onBackRequest = onBackRequest, onDirtyChange = onDirtyChange,
                 initialSectionId = initialSectionId, initialChapterId = initialChapterId, allowRecording = allowRecording)
         }
-        if (embedded) shared() else KnowledgeSheet(onDismissRequest = onDismiss) { shared() }
+        if (embedded) shared() else FullScreenPageDialog(repo, onDismissRequest = onDismiss) { shared() }
         return
     }
     val context = LocalContext.current
     val parent = LocalLinkedPracticeParent.current
     var detailHistory by rememberSaveable(initialDetailId) { mutableStateOf(listOfNotNull(initialDetailId)) }
-    var detailEditing by rememberSaveable(initialDetailId) { mutableStateOf(false) }
+    var detailTransition by remember { mutableStateOf(PageTransition.FADE) }
     val entry = repo.knowledge.firstOrNull { it.id == detailHistory.lastOrNull() }
     val detailBack = remember { arrayOfNulls<() -> Unit>(1) }
     var deleting by remember { mutableStateOf(false) }
@@ -117,15 +119,32 @@ internal fun KnowledgeBrowser(repo: QuizRepository, subjectId: String?, onDismis
     if (deleting && entry != null) KnowledgeDeleteDialog(repo, entry, { deleting = false }, { deleting = false; onDismiss() })
     linked?.let { id -> LinkedPracticeHost(repo, id) { linked = null } }
     image?.let { path -> FullImageDialog(path) { image = null } }
-    if (entry != null) KnowledgeSheet(onDismissRequest = ::back) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(.92f).imePadding().navigationBarsPadding()
-            .padding(horizontal = if (detailEditing) 0.dp else 16.dp, vertical = if (detailEditing) 0.dp else 6.dp)) {
-            KnowledgeDetail(repo, entry, canGoBack = detailHistory.size > 1, onBack = { if(detailHistory.size>1) detailHistory=detailHistory.dropLast(1) else onDismiss() },
-                onPrerequisite = { detailHistory=detailHistory+it }, onOpenNote = { ref ->
-                runCatching { repo.openLinkedPractice(ref.bankId, ref.question.id, parent) }
-                    .onSuccess { linked = it }.onFailure { android.widget.Toast.makeText(context, it.message ?: "无法打开题目", android.widget.Toast.LENGTH_LONG).show() }
-            }, onDirty = { onDirtyChange?.invoke(it) }, onImage = { image = it }, onDelete = { deleting = true },
-                onBackRequest = { detailBack[0] = it }, onEditingChange = { detailEditing = it })
+    if (entry != null) FullScreenPageDialog(repo, onDismissRequest = ::back) {
+        PageEntrance(entry.id, Modifier.fillMaxSize(), transition = detailTransition) {
+            KnowledgeDetail(
+                repo = repo,
+                entry = entry,
+                canGoBack = detailHistory.size > 1,
+                onBack = {
+                    if (detailHistory.size > 1) {
+                        detailTransition = PageTransition.POP
+                        detailHistory = detailHistory.dropLast(1)
+                    } else onDismiss()
+                },
+                onPrerequisite = { nextId ->
+                    detailTransition = PageTransition.PUSH
+                    detailHistory = detailHistory + nextId
+                },
+                onOpenNote = { ref ->
+                    runCatching { repo.openLinkedPractice(ref.bankId, ref.question.id, parent) }
+                        .onSuccess { linked = it }
+                        .onFailure { android.widget.Toast.makeText(context, it.message ?: "无法打开题目", android.widget.Toast.LENGTH_LONG).show() }
+                },
+                onDirty = { onDirtyChange?.invoke(it) },
+                onImage = { image = it },
+                onDelete = { deleting = true },
+                onBackRequest = { detailBack[0] = it }
+            )
         }
     }
 }
@@ -264,65 +283,103 @@ private fun KnowledgeDetail(repo: QuizRepository, entry: KnowledgeEntry, canGoBa
             onDismiss={editing=false;load(repo.knowledge.firstOrNull { it.id==entry.id } ?: entry)},onSaved={if(it.id==entry.id)load(it)},onBackRequestForDetail=onBackRequest)
         return
     }
-    Column(Modifier.fillMaxSize()) {
-        val section = repo.knowledgeSections.firstOrNull { it.id == entry.sectionId }
-        val chapter = section?.let { value -> repo.subjectChapters.firstOrNull { it.id == value.chapterId } }
-        val breadcrumb = listOfNotNull(repo.libraryName(entry.libraryId), chapter?.name, section?.name).joinToString(" / ")
-        val isFav = repo.isKnowledgeFavorite(entry.id)
-        val canEdit = com.yiqiu.subjectivequiz.state.KnowledgeDraftStore(androidx.compose.ui.platform.LocalContext.current).let { it.activeType() != "KNOWLEDGE" || entry.id !in it.stack() || entry.id == it.stack().lastOrNull() }
-        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            AppIconButton(
-                icon = if (canGoBack) Icons.AutoMirrored.Filled.ArrowBack else Icons.Default.Close,
-                contentDescription = if (canGoBack) "返回上一知识点" else "关闭",
-                onClick = ::back
+    val section = repo.knowledgeSections.firstOrNull { it.id == entry.sectionId }
+    val chapter = section?.let { value -> repo.subjectChapters.firstOrNull { it.id == value.chapterId } }
+    val breadcrumb = listOfNotNull(repo.libraryName(entry.libraryId), chapter?.name, section?.name).joinToString(" / ")
+    val isFav = repo.isKnowledgeFavorite(entry.id)
+    val canEdit = com.yiqiu.subjectivequiz.state.KnowledgeDraftStore(androidx.compose.ui.platform.LocalContext.current).let {
+        it.activeType() != "KNOWLEDGE" || entry.id !in it.stack() || entry.id == it.stack().lastOrNull()
+    }
+    Scaffold(
+        modifier = Modifier.fillMaxSize().imePadding(),
+        containerColor = Color.Transparent,
+        topBar = {
+            AppTopBar(
+                title = "知识详情",
+                onBack = ::back,
+                backIcon = Icons.AutoMirrored.Filled.ArrowBack,
+                backLabel = if (canGoBack) "返回上一知识点" else "关闭",
+                actions = {
+                    AppBarIconAction(
+                        icon = if (isFav) KnowledgeFavoriteIcon else Icons.Default.StarOutline,
+                        label = "收藏知识点",
+                        onClick = { repo.toggleKnowledgeFavorite(entry.id) },
+                        active = isFav,
+                        activeTint = LocalAppAccents.current.amber
+                    )
+                    AppTonalButton(
+                        enabled = canEdit,
+                        onClick = { editing = !editing; saved = false; if (!editing) { focus.clearFocus(force = true); keyboard?.hide() } },
+                        shape = AppButtonStyle.pillShape,
+                        contentPadding = PaddingValues(horizontal = 15.dp, vertical = 10.dp),
+                        modifier = Modifier.heightIn(min = 44.dp).testTag("knowledge-detail-edit")
+                    ) { Text(if (editing) "预览" else "编辑") }
+                    if (dirty) AppButton(
+                        onClick = { save() },
+                        shape = AppButtonStyle.pillShape,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        modifier = Modifier.heightIn(min = 44.dp).testTag("knowledge-detail-save")
+                    ) { Text("保存") }
+                }
             )
-            Text(if (editing) "编辑知识点" else "知识详情", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            AppIconButton(
-                icon = if (isFav) KnowledgeFavoriteIcon else Icons.Default.StarOutline,
-                contentDescription = "收藏知识点",
-                onClick = { repo.toggleKnowledgeFavorite(entry.id) },
-                active = isFav,
-                activeTint = LocalAppAccents.current.amber
-            )
-            AppTonalButton(
-                enabled = canEdit,
-                onClick = { editing = !editing; saved = false; if (!editing) { focus.clearFocus(force = true); keyboard?.hide() } },
-                shape = AppButtonStyle.compactShape,
-                contentPadding = AppButtonStyle.compactPadding,
-                modifier = Modifier.testTag("knowledge-detail-edit")
-            ) { Text(if (editing) "预览" else "编辑") }
-            if (editing || dirty) AppButton(
-                onClick = { save() },
-                shape = AppButtonStyle.compactShape,
-                contentPadding = AppButtonStyle.compactPadding,
-                modifier = Modifier.testTag("knowledge-detail-save")
-            ) { Text("保存") }
         }
-        if (error.isNotBlank()) {
-            Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            AppTextButton(onClick = { load(entry); error = ""; saved = false }) { Text("重新载入") }
-        } else if (saved && !dirty) Text("已保存", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
-        // Measure after sheet insets and the fixed action/status area, before
-        // entering the scroll container (whose content height is unbounded).
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+    ) { pad ->
+        BoxWithConstraints(Modifier.padding(pad).consumeWindowInsets(pad).fillMaxSize()) {
             CompositionLocalProvider(LocalEditorViewportHeight provides maxHeight) {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(breadcrumb, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 2.dp))
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()
+                        .padding(horizontal = AppLayout.page, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    if (error.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = .55f),
+                            border = BorderStroke(.75.dp, MaterialTheme.colorScheme.error.copy(alpha = .35f))
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(error, Modifier.weight(1f), color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall)
+                                AppTextButton(onClick = { load(entry); error = ""; saved = false }) { Text("重新载入") }
+                            }
+                        }
+                    } else if (saved && !dirty) {
+                        Text("已保存", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                    }
+                    if (breadcrumb.isNotBlank()) {
+                        Surface(
+                            shape = AppButtonStyle.pillShape,
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = .86f),
+                            border = BorderStroke(.7.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(KnowledgeIcon, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                                Text(breadcrumb, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
                     FeedbackBanner(message = feedback, onDismiss = { feedback = null })
-                    if (editing) {
-                        KnowledgeTitleEditor(title, { title = it; saved = false }, isError = title.isBlank())
-                        KnowledgeBlocksEditor(content, { contentRaw = KnowledgeContentCodec.encode(it).toString(); saved = false }, onImage, "knowledge:${entry.id}")
-                    } else {
-                        MarkdownTitle(title, style = MaterialTheme.typography.headlineSmall, identity = entry.id)
-                        KnowledgePrerequisiteLinks(repo,entry.id,onPrerequisite)
-                        KnowledgeBlocksContent(content, onImage)
+                    ReadingCard(Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            MarkdownTitle(title, style = MaterialTheme.typography.headlineSmall, identity = entry.id)
+                            KnowledgePrerequisiteLinks(repo, entry.id, onPrerequisite)
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .36f))
+                            KnowledgeBlocksContent(content, onImage)
+                        }
                     }
                     KnowledgeQuestionSection(repo, entry, onOpenNote, onImage, ::recordExample, onSetExample = ::requestSetExample, onManageExample = { managingExample = it })
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .36f))
                     AppDestructiveTextButton(onClick = onDelete, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Default.DeleteOutline, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("删除知识点")
                     }
+                    Spacer(Modifier.height(12.dp))
                 }
             }
         }

@@ -12,7 +12,14 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.LibraryBooks
+import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
 import androidx.compose.material.icons.filled.*
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -178,54 +185,47 @@ fun QuizApp(repository: QuizRepository) {
     }
     val pageState = rememberSaveableStateHolder()
     val markdownRenderer = rememberMarkdownRenderer()
-    CompositionLocalProvider(LocalMarkdownRenderer provides markdownRenderer,LocalRecordingExit provides registerRecordingExit,LocalCancelRecordingExit provides {pendingTab=null}) {
+    val density = LocalDensity.current
+    val haptics = LocalAppHaptics.current
+    val navCollapse = remember { BottomNavCollapseController() }
+    val collapseThresholdPx = with(density) { 26.dp.toPx() }
+    val releaseThresholdPx = with(density) { 18.dp.toPx() }
+    val navScrollConnection = remember(top, collapseThresholdPx, releaseThresholdPx) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (top && source == NestedScrollSource.Drag && consumed.y != 0f) {
+                    navCollapse.onVerticalScroll(consumed.y, collapseThresholdPx, releaseThresholdPx)
+                }
+                return Offset.Zero
+            }
+        }
+    }
+    val tabItems = remember {
+        listOf(
+            Triple(Screen.HOME, Icons.Filled.Home to Icons.Outlined.Home, "首页"),
+            Triple(Screen.RECORD, Icons.AutoMirrored.Filled.LibraryBooks to Icons.AutoMirrored.Outlined.LibraryBooks, "题库"),
+            Triple(Screen.KNOWLEDGE, Icons.Filled.AutoStories to Icons.Outlined.AutoStories, "知识库"),
+            Triple(Screen.ME, Icons.Filled.Person to Icons.Outlined.Person, "我的")
+        )
+    }
+    val selectedTabIndex = tabs.indexOf(screen).coerceAtLeast(0)
+    val activeTabIcon = tabItems[selectedTabIndex].second.first
+    val bottomClearance = if (top) (if (density.fontScale >= 1.3f) 106.dp else 92.dp) else 0.dp
+
+    CompositionLocalProvider(
+        LocalMarkdownRenderer provides markdownRenderer,
+        LocalRecordingExit provides registerRecordingExit,
+        LocalCancelRecordingExit provides { pendingTab = null },
+        LocalBottomBarClearance provides bottomClearance
+    ) {
     GlassScene(Modifier.fillMaxSize(), background = repository.profileBackground) {
     val navAnimMs = LocalEffects.current.duration(AppMotion.state)
-    Scaffold(containerColor = androidx.compose.ui.graphics.Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground, bottomBar = {
-        AnimatedVisibility(
-            visible = top,
-            enter = slideInVertically(tween(navAnimMs, easing = AppMotion.arrival)) { it / 2 } + fadeIn(tween(navAnimMs)),
-            exit = slideOutVertically(tween(LocalEffects.current.duration(AppMotion.exit))) { it / 2 } + fadeOut(tween(LocalEffects.current.duration(AppMotion.exit)))
-        ) {
-        GlassNavigation(selectedIndex = tabs.indexOf(screen).coerceAtLeast(0), itemCount = tabs.size) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-        val navLabelSize = minOf(12f, (maxWidth.value / tabs.size - 8f) / (3f * LocalDensity.current.fontScale)).sp
-        Row(Modifier.fillMaxSize(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            listOf(
-                Triple(Screen.HOME, Icons.Filled.Home to Icons.Outlined.Home, "首页"),
-                Triple(Screen.RECORD, Icons.Filled.LibraryBooks to Icons.Outlined.LibraryBooks, "题库"),
-                Triple(Screen.KNOWLEDGE, Icons.Filled.AutoStories to Icons.Outlined.AutoStories, "知识库"),
-                Triple(Screen.ME, Icons.Filled.Person to Icons.Outlined.Person, "我的")
-            ).forEach { (s, icons, label) ->
-                val selected = screen == s
-                val scheme = MaterialTheme.colorScheme
-                val haptics = LocalAppHaptics.current
-                val tint by animateColorAsState(if (selected) scheme.primary else scheme.onSurfaceVariant,
-                    tween(LocalEffects.current.duration(AppMotion.state)), label = "导航文字颜色")
-                val emphasis by animateFloatAsState(if (selected) 1f else 0f,
-                    if (LocalEffects.current.duration(1) == 0) snap()
-                    else AppMotion.bounceSpring, label = "导航图标")
-                Column(
-                    Modifier.weight(1f).fillMaxHeight()
-                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
-                        .selectable(selected = selected, role = Role.Tab, onClick = {
-                            if (s != screen) haptics.tick()
-                            if(s!=screen && recordingExits.isNotEmpty()){pendingTab=s;recordingExits.values.last().invoke()} else {if(s==Screen.KNOWLEDGE) knowledgeHomeEntry=false; navigate(s)}
-                        })
-                        .padding(vertical = 4.dp),
-                    horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp, androidx.compose.ui.Alignment.CenterVertically)
-                ) {
-                    Icon(if (selected) icons.first else icons.second, null, Modifier.size(22.dp).graphicsLayer {
-                        translationY = -emphasis * 1.6.dp.toPx()
-                        scaleX = 1f + emphasis * .11f; scaleY = scaleX
-                    }, tint = tint)
-                    Text(label, style = MaterialTheme.typography.labelMedium.copy(fontSize = navLabelSize, lineHeight = 16.sp, letterSpacing = 0.sp), color = tint, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
-                }
-            }
-        } } }
-        }
-    }) { pad ->
+    Box(Modifier.fillMaxSize().nestedScroll(navScrollConnection)) {
+    Scaffold(
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onBackground,
+        contentWindowInsets = WindowInsets.statusBars
+    ) { pad ->
         PageEntrance(screen, Modifier.padding(pad).consumeWindowInsets(pad).fillMaxSize(), transition = screenTransition) {
             val page: @Composable () -> Unit = {
             when (screen) {
@@ -286,6 +286,77 @@ fun QuizApp(repository: QuizRepository) {
             if (screen == Screen.EDITOR || screen == Screen.NOTE || screen == Screen.KNOWLEDGE_EDITOR) page()
             else pageState.SaveableStateProvider(pageKey, content = page)
         }
+    }
+    AnimatedVisibility(
+        visible = top,
+        modifier = Modifier.align(Alignment.BottomCenter),
+        enter = slideInVertically(tween(navAnimMs, easing = AppMotion.arrival)) { it / 2 } + fadeIn(tween(navAnimMs)),
+        exit = slideOutVertically(tween(LocalEffects.current.duration(AppMotion.exit))) { it / 2 } + fadeOut(tween(LocalEffects.current.duration(AppMotion.exit)))
+    ) {
+        CollapsibleGlassNavigation(
+            collapsed = navCollapse.collapsed,
+            selectedIndex = selectedTabIndex,
+            activeIcon = activeTabIcon,
+            onCollapse = { if (navCollapse.collapse()) haptics.toggle(false) },
+            onRelease = { if (navCollapse.release()) haptics.toggle(true) },
+            itemCount = tabs.size
+        ) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val navLabelSize = minOf(12f, (maxWidth.value / tabs.size - 8f) / (3f * LocalDensity.current.fontScale)).sp
+                Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                    tabItems.forEach { (s, icons, label) ->
+                        val selected = screen == s
+                        val scheme = MaterialTheme.colorScheme
+                        val tint by animateColorAsState(
+                            if (selected) scheme.primary else scheme.onSurfaceVariant,
+                            tween(LocalEffects.current.duration(AppMotion.state)),
+                            label = "导航文字颜色"
+                        )
+                        val emphasis by animateFloatAsState(
+                            if (selected) 1f else 0f,
+                            if (LocalEffects.current.duration(1) == 0) snap() else AppMotion.bounceSpring,
+                            label = "导航图标"
+                        )
+                        Column(
+                            Modifier.weight(1f).fillMaxHeight()
+                                .clip(androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
+                                .selectable(selected = selected, role = Role.Tab, onClick = {
+                                    if (s != screen) haptics.tick()
+                                    if (s != screen && recordingExits.isNotEmpty()) {
+                                        pendingTab = s
+                                        recordingExits.values.last().invoke()
+                                    } else {
+                                        if (s == Screen.KNOWLEDGE) knowledgeHomeEntry = false
+                                        navigate(s)
+                                    }
+                                })
+                                .padding(vertical = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
+                        ) {
+                            Icon(
+                                if (selected) icons.first else icons.second,
+                                null,
+                                Modifier.size(22.dp).graphicsLayer {
+                                    translationY = -emphasis * 1.6.dp.toPx()
+                                    scaleX = 1f + emphasis * .11f
+                                    scaleY = scaleX
+                                },
+                                tint = tint
+                            )
+                            Text(
+                                label,
+                                style = MaterialTheme.typography.labelMedium.copy(fontSize = navLabelSize, lineHeight = 16.sp, letterSpacing = 0.sp),
+                                color = tint,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
     }
     }
     }

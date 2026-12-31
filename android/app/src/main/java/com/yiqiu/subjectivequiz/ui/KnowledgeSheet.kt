@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.yiqiu.subjectivequiz.state.QuizRepository
 
 /** A dialog window permits Android selection handles, unlike M3 1.2's subwindow. */
 @Composable
@@ -100,15 +101,20 @@ internal fun KnowledgeSheet(onDismissRequest: () -> Unit, content: @Composable C
 
 /** OEMs may keep the gesture area outside a dialog's measured content bounds. */
 @Composable
-internal fun SheetWindowEffect(color: Color = MaterialTheme.colorScheme.surfaceContainerLow, fillWindow: Boolean = false) {
+internal fun SheetWindowEffect(
+    color: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    fillWindow: Boolean = false,
+    motion: WindowMotionMode = WindowMotionMode.SHEET
+) {
     EyeComfortWindowEffect()
-    WindowMotionEffect(sheet = true)
+    WindowMotionEffect(motion)
     val view = LocalView.current
     val window = (view as? DialogWindowProvider)?.window
         ?: (view.parent as? DialogWindowProvider)?.window
         ?: (view.rootView as? DialogWindowProvider)?.window
     DisposableEffect(window, color, fillWindow) {
         val previousColor = window?.navigationBarColor
+        val previousStatus = window?.statusBarColor
         val previousContrast = if (android.os.Build.VERSION.SDK_INT >= 29) window?.isNavigationBarContrastEnforced else null
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
         val previousLight = controller?.isAppearanceLightNavigationBars
@@ -120,8 +126,9 @@ internal fun SheetWindowEffect(color: Color = MaterialTheme.colorScheme.surfaceC
             if (fillWindow) {
                 window.addFlags(android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN)
                 if (android.os.Build.VERSION.SDK_INT >= 30) window.attributes = window.attributes.apply { setFitInsetsTypes(0) }
-                window.setLayout(android.view.WindowManager.LayoutParams.MATCH_PARENT, android.view.WindowManager.LayoutParams.MATCH_PARENT)
+                window.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
             }
+            window.statusBarColor = Color.Transparent.toArgb()
             window.navigationBarColor = color.toArgb()
             if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
             controller?.isAppearanceLightNavigationBars = color.luminance() > .5f
@@ -129,9 +136,35 @@ internal fun SheetWindowEffect(color: Color = MaterialTheme.colorScheme.surfaceC
         }
         onDispose {
             if (window != null && previousColor != null) window.navigationBarColor = previousColor
+            if (window != null && previousStatus != null) window.statusBarColor = previousStatus
             if (window != null && previousContrast != null && android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = previousContrast
             if (previousLight != null) controller?.isAppearanceLightNavigationBars = previousLight
             if (previousLightStatus != null) controller?.isAppearanceLightStatusBars = previousLightStatus
         }
+    }
+}
+
+/** Full-screen page window configuration with lateral spatial entrance instead of bottom-sheet popup. */
+@Composable
+internal fun PageWindowEffect(color: Color = MaterialTheme.colorScheme.background) {
+    SheetWindowEffect(color = color, fillWindow = true, motion = WindowMotionMode.PAGE)
+}
+
+/**
+ * Full-screen direct page host for knowledge details, knowledge directory browsers, and
+ * related full-page workflows—replacing bottom-up popup sheets while preserving underlying state.
+ */
+@Composable
+internal fun FullScreenPageDialog(
+    repo: QuizRepository,
+    onDismissRequest: () -> Unit,
+    content: @Composable BoxScope.() -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        PageWindowEffect(MaterialTheme.colorScheme.background)
+        GlassScene(Modifier.fillMaxSize(), background = repo.profileBackground, content = content)
     }
 }

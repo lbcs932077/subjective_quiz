@@ -175,9 +175,10 @@ internal fun BankManager(repo: QuizRepository, onBack: () -> Unit, onRecord: (St
             }
         }
     ) }) { padding ->
+        val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + LocalBottomBarClearance.current
         PageEntrance(route, Modifier.padding(padding).consumeWindowInsets(padding), transition = navTransition) {
         listStates.SaveableStateProvider(route) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(AppLayout.page), verticalArrangement = Arrangement.spacedBy(AppLayout.gap)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = AppLayout.page, end = AppLayout.page, top = AppLayout.page, bottom = AppLayout.page + bottomInset), verticalArrangement = Arrangement.spacedBy(AppLayout.gap)) {
             if (subject == null) {
                 item { Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     AppButton(onClick = { name = ""; createBasic = true }, shape = AppButtonStyle.pillShape, modifier = Modifier.weight(1f)) {

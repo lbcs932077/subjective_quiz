@@ -4,6 +4,7 @@ package com.yiqiu.subjectivequiz.ui
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.LruCache
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -35,6 +36,27 @@ import kotlin.math.max
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** Bounded in-memory cache so scrolling images or revisiting tabs renders synchronously on frame 0. */
+private object SampledBitmapCache {
+    private val maxKb = (Runtime.getRuntime().maxMemory() / 1024L / 8L).toInt().coerceIn(8 * 1024, 32 * 1024)
+    private val cache = object : LruCache<String, Bitmap>(maxKb) {
+        override fun sizeOf(key: String, value: Bitmap): Int = (value.allocationByteCount / 1024).coerceAtLeast(1)
+    }
+
+    fun keyFor(path: String, maxSide: Int): String {
+        val stamp = runCatching { java.io.File(path).let { if (it.isFile) "${it.lastModified()}:${it.length()}" else "missing" } }.getOrDefault("err")
+        return "$path@$maxSide@$stamp"
+    }
+
+    fun get(key: String): Bitmap? = synchronized(cache) {
+        cache.get(key)?.takeUnless { it.isRecycled }
+    }
+
+    fun put(key: String, bitmap: Bitmap) {
+        if (!bitmap.isRecycled) synchronized(cache) { cache.put(key, bitmap) }
+    }
+}
+
 /** Decodes a local image with downsampling so a full-resolution scan never blows up the heap. */
 @Composable
 fun rememberLocalImage(path: String, maxSide: Int): Bitmap? =
@@ -44,8 +66,21 @@ private data class LocalImageState(val bitmap: Bitmap? = null, val loading: Bool
 
 @Composable
 private fun rememberLocalImageState(path: String, maxSide: Int): LocalImageState = key(path, maxSide) {
-    produceState(LocalImageState(), path, maxSide) {
-        value = LocalImageState(withContext(Dispatchers.IO) { decodeSampled(path, maxSide) }, loading = false)
+    val cacheKey = remember(path, maxSide) { SampledBitmapCache.keyFor(path, maxSide) }
+    val cached = remember(cacheKey) { SampledBitmapCache.get(cacheKey) }
+    produceState(
+        initialValue = if (cached != null) LocalImageState(cached, loading = false) else LocalImageState(),
+        cacheKey
+    ) {
+        val hit = SampledBitmapCache.get(cacheKey)
+        if (hit != null) {
+            value = LocalImageState(hit, loading = false)
+        } else {
+            val decoded = withContext(Dispatchers.IO) {
+                decodeSampled(path, maxSide)?.also { SampledBitmapCache.put(cacheKey, it) }
+            }
+            value = LocalImageState(decoded, loading = false)
+        }
     }.value
 }
 

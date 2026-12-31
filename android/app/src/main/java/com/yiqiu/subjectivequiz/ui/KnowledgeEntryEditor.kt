@@ -16,7 +16,7 @@ internal fun KnowledgeEditorHost(repo: QuizRepository, libraryId: String? = null
     val back = remember { arrayOfNulls<() -> Unit>(1) }
     val content: @Composable () -> Unit = { KnowledgeWorkflow(repo, libraryId, sectionId, origin, existingKnowledgeId, onDismiss, onSaved, { back[0]=it;onBackRequestForDetail?.invoke(it) },initialDraftId) }
     if(inline) content() else Dialog(onDismissRequest={ back[0]?.invoke() ?: onDismiss() },properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)) {
-        SheetWindowEffect(MaterialTheme.colorScheme.background,fillWindow=true)
+        PageWindowEffect(MaterialTheme.colorScheme.background)
         GlassScene(Modifier.fillMaxSize(),background=repo.profileBackground) { content() }
     }
 }

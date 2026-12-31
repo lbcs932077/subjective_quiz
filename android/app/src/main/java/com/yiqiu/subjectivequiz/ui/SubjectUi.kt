@@ -60,9 +60,10 @@ internal fun LibraryNodeCard(title: String, subtitle: String, onClick: () -> Uni
     icon: ImageVector? = null, accent: Color? = null, badge: String? = null, badgeTint: Color? = null,
     footer: (@Composable () -> Unit)? = null) {
     val accents = LocalAppAccents.current
+    val haptics = LocalAppHaptics.current
     val tint = accent ?: MaterialTheme.colorScheme.primary
     val badgeColor = badgeTint ?: tint
-    AppCard(Modifier.fillMaxWidth().pressFeedback().clickable(role = Role.Button, onClick = onClick)) {
+    AppCard(Modifier.fillMaxWidth().pressFeedback().clickable(role = Role.Button) { haptics.tick(); onClick() }) {
         Column(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().heightIn(min = 84.dp).padding(start = 16.dp, end = 10.dp, top = 13.dp, bottom = 13.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -108,11 +109,12 @@ internal fun SubjectSelectionCard(title: String, subtitle: String, onOpen: () ->
     modifier: Modifier = Modifier, selection: ToggleableState? = null, onToggle: (() -> Unit)? = null,
     selectionDescription: String = "选择整个科目 $title") {
     val accents = LocalAppAccents.current
+    val haptics = LocalAppHaptics.current
     val selectedTint by animateColorAsState(
         if (selection != null && selection != ToggleableState.Off) MaterialTheme.colorScheme.primary.copy(alpha = .11f) else Color.Transparent,
         tween(LocalEffects.current.duration(AppMotion.state)), label = "科目选择")
     AppCard(modifier.fillMaxWidth().heightIn(min = 96.dp).testTag("subject-card:$title")
-        .pressFeedback().clickable(role = Role.Button, onClick = onOpen), shape = RoundedCornerShape(UiSpacing.cardRadius)) {
+        .pressFeedback().clickable(role = Role.Button) { haptics.tick(); onOpen() }, shape = RoundedCornerShape(UiSpacing.cardRadius)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 96.dp)
             .background(Brush.horizontalGradient(listOf(selectedTint, accents.mint.copy(alpha = .035f), Color.Transparent))).padding(16.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -182,19 +182,19 @@ internal fun themeColorScheme(seedColor: Int, dark: Boolean): ColorScheme {
 }
 
 private val AppTypography = Typography(
-    displaySmall = TextStyle(fontSize = 36.sp, lineHeight = 44.sp, fontWeight = FontWeight.Bold, letterSpacing = (-.3).sp),
-    headlineLarge = TextStyle(fontSize = 29.sp, lineHeight = 37.sp, fontWeight = FontWeight.Bold, letterSpacing = (-.2).sp),
-    headlineMedium = TextStyle(fontSize = 25.sp, lineHeight = 33.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.15).sp),
-    headlineSmall = TextStyle(fontSize = 23.sp, lineHeight = 31.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.1).sp),
-    titleLarge = TextStyle(fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold),
-    titleMedium = TextStyle(fontSize = 17.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold),
-    titleSmall = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
+    displaySmall = TextStyle(fontSize = 35.sp, lineHeight = 43.sp, fontWeight = FontWeight.Bold, letterSpacing = (-.35).sp, fontFeatureSettings = "tnum"),
+    headlineLarge = TextStyle(fontSize = 28.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold, letterSpacing = (-.25).sp, fontFeatureSettings = "tnum"),
+    headlineMedium = TextStyle(fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.18).sp, fontFeatureSettings = "tnum"),
+    headlineSmall = TextStyle(fontSize = 22.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.12).sp),
+    titleLarge = TextStyle(fontSize = 19.5.sp, lineHeight = 27.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.05).sp),
+    titleMedium = TextStyle(fontSize = 16.5.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold),
+    titleSmall = TextStyle(fontSize = 14.5.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold),
     bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 26.sp),
-    bodyMedium = TextStyle(fontSize = 15.sp, lineHeight = 24.sp),
-    bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 21.sp),
-    labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = .1.sp),
-    labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, letterSpacing = .2.sp),
-    labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, letterSpacing = .3.sp)
+    bodyMedium = TextStyle(fontSize = 14.8.sp, lineHeight = 23.5.sp),
+    bodySmall = TextStyle(fontSize = 12.8.sp, lineHeight = 20.sp),
+    labelLarge = TextStyle(fontSize = 13.8.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, letterSpacing = .1.sp, fontFeatureSettings = "tnum"),
+    labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium, letterSpacing = .18.sp, fontFeatureSettings = "tnum"),
+    labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 15.5.sp, fontWeight = FontWeight.Medium, letterSpacing = .24.sp, fontFeatureSettings = "tnum")
 )
 
 @Composable

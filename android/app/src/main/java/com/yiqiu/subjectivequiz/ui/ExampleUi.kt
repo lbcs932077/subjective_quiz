@@ -1326,7 +1326,7 @@ internal fun ExampleQuestionViewerDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        SheetWindowEffect(MaterialTheme.colorScheme.background, fillWindow = true)
+        PageWindowEffect(MaterialTheme.colorScheme.background)
         GlassScene(Modifier.fillMaxSize(), background = repo.profileBackground) {
             QuestionEditor(
                 repo = repo,

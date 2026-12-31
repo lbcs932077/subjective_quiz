@@ -154,26 +154,29 @@ internal fun QuestionKnowledgePanel(repo: QuizRepository, ref: QuestionRef, onDi
             val toNote = discardKnowledge == true; discardKnowledge = null; browserDirty = false
             if (toNote) { modeState.removeState("library"); openNote() } else onDismiss()
         }) { Text("放弃") } }, dismissButton = { AppTextButton(onClick = { discardKnowledge = null }) { Text("继续编辑") } })
-    KnowledgeSheet(onDismissRequest = {
+    FullScreenPageDialog(repo, onDismissRequest = {
         val back = if (showingNote) noteBack[0] else browserBack[0]
         back?.invoke() ?: onDismiss()
     }) {
-        PageEntrance(showingNote, Modifier.fillMaxWidth().fillMaxHeight(.94f), transition = if (showingNote) PageTransition.PUSH else PageTransition.POP) {
+        PageEntrance(showingNote, Modifier.fillMaxSize(), transition = if (showingNote) PageTransition.PUSH else PageTransition.POP) {
         Column(Modifier.fillMaxSize()) {
             if (showingNote) modeState.SaveableStateProvider("note") {
                 NoteScreen(repo, ref, onBack = { showingNote = false }, onImage = onImage,
                     draftNote = importedNote, initialEditing = true, onBackRequest = { noteBack[0] = it })
             }
             else {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Icon(KnowledgeIcon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
                     Text("查找并引用知识", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                     AppTonalButton(onClick = { if (browserDirty) discardKnowledge = true else openNote() },
-                        shape = AppButtonStyle.compactShape, contentPadding = AppButtonStyle.compactPadding) { Text("本题知识") }
+                        shape = AppButtonStyle.pillShape, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)) { Text("本题知识") }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .40f))
-                if (error.isNotBlank()) Text(error, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .35f))
+                if (error.isNotBlank()) Text(error, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.error)
                 modeState.SaveableStateProvider("library") {
                 KnowledgeBrowser(repo, repo.knowledgeScope(ref.bankId), onDismiss = onDismiss,
                     initialLibraryId = repo.libraryForBank(ref.bankId), embedded = true, closeOnAdd = false,

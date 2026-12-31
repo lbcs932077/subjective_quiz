@@ -399,7 +399,7 @@ private fun rotate90(bitmap: Bitmap): Bitmap =
 @Composable
 internal fun ScanWindowEffect() {
     val color = MaterialTheme.colorScheme.background
-    SheetWindowEffect(color, fillWindow = true)
+    PageWindowEffect(color)
     val view = LocalView.current
     val window = (view as? DialogWindowProvider)?.window
         ?: (view.parent as? DialogWindowProvider)?.window

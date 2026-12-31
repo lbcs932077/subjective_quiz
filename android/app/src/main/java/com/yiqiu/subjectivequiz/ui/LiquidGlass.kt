@@ -135,15 +135,18 @@ private fun rasterBackground(background: ProfileBackground, viewport: IntSize, t
     return raster
 }
 
+private class GlassOffsetRef(var value: Offset = Offset.Zero)
+
 @Composable
 internal fun Modifier.liquidGlass(shape: Shape, tint: Color, depth: Dp = 5.dp): Modifier {
     val backdrop = LocalGlassState.current
     val enabled = LocalEffects.current.nativeGlass
     val dark = LocalDarkTheme.current
-    var position by remember { mutableStateOf(Offset.Zero) }
+    // Plain reference read only during draw avoids recomposing cards on every scroll frame.
+    val positionRef = remember { GlassOffsetRef() }
     // API-specific objects are created only on supported devices, outside draw callbacks.
     val renderer = remember(backdrop, enabled) { if (enabled && backdrop != null) NativeGlassRenderer(backdrop) else null }
-    return onGloballyPositioned { position = it.positionInRoot() }.clip(shape).drawWithCache {
+    return onGloballyPositioned { positionRef.value = it.positionInRoot() }.clip(shape).drawWithCache {
         val outline = shape.createOutline(size, layoutDirection, this)
         val radius = when (outline) {
             is Outline.Rounded -> outline.roundRect.topLeftCornerRadius.x
@@ -151,17 +154,17 @@ internal fun Modifier.liquidGlass(shape: Shape, tint: Color, depth: Dp = 5.dp): 
         }
         val border = Paint().apply {
             isAntiAlias = true
-            color = Color.White.copy(alpha = if (dark) .10f else .42f).toArgb()
+            color = Color.White.copy(alpha = if (dark) .13f else .46f).toArgb()
             style = Paint.Style.STROKE
             strokeWidth = .8.dp.toPx()
         }
         onDrawBehind {
             if (renderer != null && backdrop != null) {
-                renderer.draw(drawContext.canvas.nativeCanvas, size.width, size.height, position - backdrop.origin, radius, depth.toPx(), tint)
+                renderer.draw(drawContext.canvas.nativeCanvas, size.width, size.height, positionRef.value - backdrop.origin, radius, depth.toPx(), tint)
             } else {
                 drawRect(Brush.verticalGradient(listOf(
-                    tint.copy(alpha = max(.94f, tint.alpha)),
-                    tint.copy(alpha = max(.82f, tint.alpha))
+                    tint.copy(alpha = max(.95f, tint.alpha)),
+                    tint.copy(alpha = max(.84f, tint.alpha))
                 )))
             }
             // Static edge light stays crisp; no blur is applied to the foreground.

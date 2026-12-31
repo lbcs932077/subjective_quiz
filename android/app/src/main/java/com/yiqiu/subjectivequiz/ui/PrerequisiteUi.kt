@@ -514,7 +514,7 @@ internal fun PrerequisitePickerDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        SheetWindowEffect(MaterialTheme.colorScheme.background, fillWindow = true)
+        PageWindowEffect(MaterialTheme.colorScheme.background)
         GlassScene(Modifier.fillMaxSize(), background = repo.profileBackground) {
             KnowledgeDirectory(
                 repo = repo,
@@ -692,7 +692,7 @@ internal fun ScopedPrerequisiteEditorDialog(
         onDismissRequest = ::handleBack,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        SheetWindowEffect(MaterialTheme.colorScheme.background, fillWindow = true)
+        PageWindowEffect(MaterialTheme.colorScheme.background)
         GlassScene(Modifier.fillMaxSize(), background = repo.profileBackground) {
             BackHandler { handleBack() }
             fullImage?.let { path -> FullImageDialog(path) { fullImage = null } }

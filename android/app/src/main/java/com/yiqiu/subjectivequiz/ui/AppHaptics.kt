@@ -1,6 +1,7 @@
 package com.yiqiu.subjectivequiz.ui
 
 import android.os.Build
+import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.runtime.Composable
@@ -9,12 +10,13 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalView
 
 /**
- * Semantic, API-level-adaptive phone haptic feedback engine.
+ * Semantic, API-level-adaptive phone haptic feedback engine with micro-tick debouncing.
  * Uses Android's native [View.performHapticFeedback] so it automatically respects
  * the user's system touch-feedback settings and maps cleanly to X-axis/Z-axis
  * linear motors across Pixel, HyperOS/MIUI, OneUI, ColorOS/O-Haptics, and OriginOS.
  */
 internal class AppHaptics(private val view: View?) {
+    private var lastTickUptimeMs: Long = 0L
 
     /** Crisp tactile tap for primary buttons and key actions. */
     fun tap() {
@@ -26,8 +28,11 @@ internal class AppHaptics(private val view: View?) {
         perform(code)
     }
 
-    /** Ultra-light micro-detent for tab switches, chips, sliders, and swipe boundaries. */
+    /** Ultra-light micro-detent for tab switches, cards, chips, sliders, and swipe boundaries. */
     fun tick() {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastTickUptimeMs < 26L) return
+        lastTickUptimeMs = now
         val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             HapticFeedbackConstants.SEGMENT_FREQUENT_TICK
         } else {
@@ -36,10 +41,25 @@ internal class AppHaptics(private val view: View?) {
         perform(code)
     }
 
-    /** Directional toggle feedback on Android 14+, falling back to a crisp tick on older builds. */
+    /** Physical snap detent when crossing a gesture threshold (e.g. dock collapse/release). */
+    fun detent() {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastTickUptimeMs < 40L) return
+        lastTickUptimeMs = now
+        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            HapticFeedbackConstants.GESTURE_END
+        } else {
+            HapticFeedbackConstants.VIRTUAL_KEY
+        }
+        perform(code)
+    }
+
+    /** Directional toggle feedback on Android 14+, falling back to a crisp detent on older builds. */
     fun toggle(checked: Boolean) {
         val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             if (checked) HapticFeedbackConstants.TOGGLE_ON else HapticFeedbackConstants.TOGGLE_OFF
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            HapticFeedbackConstants.GESTURE_END
         } else {
             HapticFeedbackConstants.CLOCK_TICK
         }

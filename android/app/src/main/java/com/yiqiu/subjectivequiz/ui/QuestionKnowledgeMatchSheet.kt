@@ -108,71 +108,78 @@ internal fun QuestionKnowledgeMatchSheet(repo: QuizRepository, bankId: String, q
     LaunchedEffect(Unit) { if (question.prompt.markdownText().isNotBlank()) startMatching() }
 
     // M3 settings uses the activity window; hide our native dialog while it is open.
-    if (!settings) KnowledgeSheet(onDismissRequest = ::dismiss) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(.92f).imePadding().navigationBarsPadding().padding(horizontal = 16.dp)
-            .testTag("question-ai-match-sheet")) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("AI 匹配知识点", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                IconButton(onClick = ::dismiss) { Icon(Icons.Default.Close, "关闭 AI 匹配") }
-            }
-            Row(Modifier.padding(vertical = 8.dp)) {
-                Text("科目：" + (repo.subjects.firstOrNull { it.id == subjectId }?.name ?: "未绑定"))
-            }
-            Text("候选 ${request.candidates.size} 个 · 当前科目知识范围", style = MaterialTheme.typography.bodySmall)
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
-                item {
-                    if (question.prompt.markdownText().isBlank()) {
-                        OutlinedTextField(description, { description = it }, label = { Text("本题文字说明") },
-                            placeholder = { Text("描述图片题面的条件和要求…") }, modifier = Modifier.fillMaxWidth().testTag("question-ai-description"), minLines = 3)
-                    }
-                    Text(if (request.answerText.isBlank()) "依据题面文字匹配；图片内容不发送。" else "依据题面及文字参考答案匹配；图片内容不发送。", style = MaterialTheme.typography.bodySmall)
-                    if (running) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp))
-                    if (message.isNotBlank()) Text(message, Modifier.testTag("question-ai-status"), style = MaterialTheme.typography.bodyMedium)
-                    if (!running && request.candidates.isEmpty() && message.isBlank()) Text("该科目没有可匹配的已命名知识点，请先在知识库添加知识")
-                }
-                items(matches.orEmpty(), key = { it.id }) { match ->
-                    request.candidates.firstOrNull { it.id == match.id }?.let { entry ->
-                        AppCard(Modifier.fillMaxWidth().testTag("question-ai-result:${entry.id}")) {
-                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Checkbox(entry.id in picked || entry.id in selectedIds, enabled = entry.id !in selectedIds,
-                                        modifier = Modifier.semantics { contentDescription = "选择匹配知识点 ${entry.title}" },
-                                        onCheckedChange = { checked -> picked = if (checked) picked + entry.id else picked - entry.id })
-                                    MarkdownTitle(entry.title, Modifier.weight(1f), onClick = { detailId = entry.id }, identity = entry.id)
+    if (!settings) FullScreenPageDialog(repo, onDismissRequest = ::dismiss) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize().imePadding().testTag("question-ai-match-sheet"),
+            containerColor = androidx.compose.ui.graphics.Color.Transparent,
+            topBar = {
+                AppTopBar(title = "AI 匹配知识点", onBack = ::dismiss, backLabel = "关闭 AI 匹配")
+            },
+            bottomBar = {
+                Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .40f))
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (running) AppOutlinedButton(onClick = { cancel(); message = "匹配已取消，可重新开始" }, modifier = Modifier.fillMaxWidth()) { Text("取消匹配") }
+                        else {
+                            val hasResults = !matches.isNullOrEmpty()
+                            AppTonalButton(onClick = ::startMatching, modifier = Modifier.weight(1f),
+                                enabled = request.promptText.isNotBlank() && request.subjectId != null && request.candidates.isNotEmpty()) {
+                                Text(if (attempted) "重新匹配" else "开始匹配")
+                            }
+                            if (hasResults) AppButton(enabled = picked.isNotEmpty(), modifier = Modifier.weight(1f), onClick = {
+                                val fresh = QuestionKnowledgeMatching.request(currentRequest.question, repo.banks.firstOrNull { it.id == bankId }?.subjectId,
+                                    repo.knowledgeLibraries.toList(), repo.knowledge.toList(), currentRequest.imageDescription, repo.basicIdsForSubject(repo.banks.firstOrNull { it.id == bankId }?.subjectId))
+                                if (resultRequest != fresh || resultConfiguration != knowledgeAiCacheScope(repo.aiPreferences, if (modelFactory == null) AiCredentialStore(context).read() else "fake")) { cancel(); matches = null; picked = emptySet(); message = "题目或知识库已变化，请重新匹配" }
+                                else {
+                                    val entries = matches.orEmpty().mapNotNull { match -> fresh.candidates.firstOrNull { it.id == match.id && it.id in picked && it.id !in currentSelected } }
+                                    if (entries.isNotEmpty() && onAssociate(entries)) dismiss()
+                                    else message = "草稿保存失败，请重试关联"
                                 }
-                                Text("来自 ${repo.libraryName(entry.libraryId)}", style = MaterialTheme.typography.labelSmall)
-                                if (entry.id in selectedIds) Text("已关联", style = MaterialTheme.typography.labelSmall)
-                                if (entry.kind == NoteBlockKind.IMAGES) Text("图片知识，仅依据名称匹配", style = MaterialTheme.typography.labelSmall)
-                                Text(match.reason, style = MaterialTheme.typography.bodySmall)
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    AppTonalButton(onClick = { detailId = entry.id }, shape = AppButtonStyle.compactShape, contentPadding = AppButtonStyle.compactPadding) { Text("进入知识点") }
-                                    Spacer(Modifier.weight(1f))
-                                    AppIconButton(Icons.Default.Delete, "从知识库删除 ${entry.title}", { deleteId = entry.id }, destructive = true)
+                            }) { Text("关联所选（${picked.size}）") }
+                        }
+                    }
+                }
+            }
+        ) { pad ->
+            Column(Modifier.padding(pad).consumeWindowInsets(pad).fillMaxSize().padding(horizontal = 16.dp)) {
+                Row(Modifier.padding(vertical = 6.dp)) {
+                    Text("科目：" + (repo.subjects.firstOrNull { it.id == subjectId }?.name ?: "未绑定"))
+                }
+                Text("候选 ${request.candidates.size} 个 · 当前科目知识范围", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
+                    item {
+                        if (question.prompt.markdownText().isBlank()) {
+                            OutlinedTextField(description, { description = it }, label = { Text("本题文字说明") },
+                                placeholder = { Text("描述图片题面的条件和要求…") }, modifier = Modifier.fillMaxWidth().testTag("question-ai-description"), minLines = 3)
+                        }
+                        Text(if (request.answerText.isBlank()) "依据题面文字匹配；图片内容不发送。" else "依据题面及文字参考答案匹配；图片内容不发送。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (running) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp))
+                        if (message.isNotBlank()) Text(message, Modifier.testTag("question-ai-status"), style = MaterialTheme.typography.bodyMedium)
+                        if (!running && request.candidates.isEmpty() && message.isBlank()) Text("该科目没有可匹配的已命名知识点，请先在知识库添加知识")
+                    }
+                    items(matches.orEmpty(), key = { it.id }) { match ->
+                        request.candidates.firstOrNull { it.id == match.id }?.let { entry ->
+                            AppCard(Modifier.fillMaxWidth().testTag("question-ai-result:${entry.id}")) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Checkbox(entry.id in picked || entry.id in selectedIds, enabled = entry.id !in selectedIds,
+                                            modifier = Modifier.semantics { contentDescription = "选择匹配知识点 ${entry.title}" },
+                                            onCheckedChange = { checked -> picked = if (checked) picked + entry.id else picked - entry.id })
+                                        MarkdownTitle(entry.title, Modifier.weight(1f), onClick = { detailId = entry.id }, identity = entry.id)
+                                    }
+                                    Text("来自 ${repo.libraryName(entry.libraryId)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (entry.id in selectedIds) Text("已关联", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                    if (entry.kind == NoteBlockKind.IMAGES) Text("图片知识，仅依据名称匹配", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(match.reason, style = MaterialTheme.typography.bodySmall)
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        AppTonalButton(onClick = { detailId = entry.id }, shape = AppButtonStyle.compactShape, contentPadding = AppButtonStyle.compactPadding) { Text("进入知识点") }
+                                        Spacer(Modifier.weight(1f))
+                                        AppIconButton(Icons.Default.Delete, "从知识库删除 ${entry.title}", { deleteId = entry.id }, destructive = true)
+                                    }
                                 }
                             }
                         }
                     }
-                }
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
-            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (running) AppOutlinedButton(onClick = { cancel(); message = "匹配已取消，可重新开始" }, modifier = Modifier.fillMaxWidth()) { Text("取消匹配") }
-                else {
-                    val hasResults = !matches.isNullOrEmpty()
-                    AppTonalButton(onClick = ::startMatching, modifier = Modifier.weight(1f),
-                        enabled = request.promptText.isNotBlank() && request.subjectId != null && request.candidates.isNotEmpty()) {
-                        Text(if (attempted) "重新匹配" else "开始匹配")
-                    }
-                    if (hasResults) AppButton(enabled = picked.isNotEmpty(), modifier = Modifier.weight(1f), onClick = {
-                        val fresh = QuestionKnowledgeMatching.request(currentRequest.question, repo.banks.firstOrNull { it.id == bankId }?.subjectId,
-                            repo.knowledgeLibraries.toList(), repo.knowledge.toList(), currentRequest.imageDescription, repo.basicIdsForSubject(repo.banks.firstOrNull { it.id == bankId }?.subjectId))
-                        if (resultRequest != fresh || resultConfiguration != knowledgeAiCacheScope(repo.aiPreferences, if (modelFactory == null) AiCredentialStore(context).read() else "fake")) { cancel(); matches = null; picked = emptySet(); message = "题目或知识库已变化，请重新匹配" }
-                        else {
-                            val entries = matches.orEmpty().mapNotNull { match -> fresh.candidates.firstOrNull { it.id == match.id && it.id in picked && it.id !in currentSelected } }
-                            if (entries.isNotEmpty() && onAssociate(entries)) dismiss()
-                            else message = "草稿保存失败，请重试关联"
-                        }
-                    }) { Text("关联所选（${picked.size}）") }
                 }
             }
         }
