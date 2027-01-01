@@ -359,4 +359,110 @@ class ExampleUiTest {
             assertEquals(0, repo.knowledgeReferences(knowledge.id).count { repo.isExampleBank(it.bankId) })
         }
     }
+
+    @Test fun bindingKnowledgeInQuestionShowsAssociatedExamplePromptAndAnswerDirectly() {
+        val exampleBank = repo.exampleBank(section.id)!!
+        val example = Question(
+            number = "1",
+            prompt = QuestionContent.Markdown("经典定义域例题题面"),
+            answer = QuestionContent.Markdown("经典定义域例题完整答案")
+        )
+        repo.saveQuestionWithNote(exampleBank.id, example, QuestionNote(example.id, listOf(knowledge.toBlock())), true)
+        val ordinaryBank = repo.createBank("课后题", subject.id, chapter.id, section.id)
+
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity -> activity.setContent { AppTheme {
+                QuestionEditor(repo, ordinaryBank.id, existing = null, onBack = {}, onDone = {}, onImage = {})
+            } } }
+            await("记录刚做完的题")
+            click("知识库")
+
+            // Inside the knowledge picker, expanding the example pill reveals both prompt and answer directly
+            click("展开 1 道例题")
+            scrollToContaining("经典定义域例题题面")
+            awaitContaining("经典定义域例题题面")
+            scrollToContaining("经典定义域例题完整答案")
+            awaitContaining("经典定义域例题完整答案")
+
+            // Bind the knowledge point to the question -> opens NoteScreen ("本题知识") directly
+            click("选择知识点 ${knowledge.title}")
+            click("关联所选（1）")
+
+            // On NoteScreen ("本题知识"), associated example prompt AND answer are directly visible inline
+            scrollToContaining("本知识点例题 (1)")
+            awaitContaining("本知识点例题 (1)")
+            scrollToContaining("经典定义域例题题面")
+            awaitContaining("经典定义域例题题面")
+            scrollToContaining("经典定义域例题完整答案")
+            awaitContaining("经典定义域例题完整答案")
+            assertFalse(visible("查看参考答案"))
+
+            // Return to QuestionEditor -> associated example prompt AND answer are directly visible inline
+            click("返回")
+            scrollToContaining("关联知识例题 (1)")
+            awaitContaining("关联知识例题 (1)")
+            scrollToContaining("经典定义域例题题面")
+            awaitContaining("经典定义域例题题面")
+            scrollToContaining("经典定义域例题完整答案")
+            awaitContaining("经典定义域例题完整答案")
+            assertFalse(visible("查看参考答案"))
+        }
+    }
+
+    @Test fun viewingKnowledgeInDetailAndReviewDirectlyDisplaysExamplePromptAndAnswerWithoutPracticeMode() {
+        val exampleBank = repo.exampleBank(section.id)!!
+        val example = Question(
+            number = "1",
+            prompt = QuestionContent.Markdown("复习直显例题题面"),
+            answer = QuestionContent.Markdown("复习直显例题完整答案")
+        )
+        repo.saveQuestionWithNote(exampleBank.id, example, QuestionNote(example.id, listOf(knowledge.toBlock())), true)
+
+        // 1. KnowledgeDetail: prompt + answer directly inline, and "查看例题" opens read-only viewer (not practice mode)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity -> activity.setContent { AppTheme {
+                KnowledgeBrowser(repo, null, {}, initialDetailId = knowledge.id, allLibraries = true, detailOnly = true)
+            } } }
+            scrollToContaining("复习直显例题题面")
+            awaitContaining("复习直显例题题面")
+            scrollToContaining("复习直显例题完整答案")
+            awaitContaining("复习直显例题完整答案")
+            assertFalse(visible("查看参考答案"))
+            assertFalse(visible("我答对了"))
+
+            click("查看例题")
+            await("查看例题")
+            await("编辑例题")
+            scrollToContaining("复习直显例题题面")
+            awaitContaining("复习直显例题题面")
+            scrollToContaining("复习直显例题完整答案")
+            awaitContaining("复习直显例题完整答案")
+            assertFalse(visible("查看参考答案"))
+            assertFalse(visible("我答对了"))
+        }
+
+        // 2. KnowledgeReviewScreen: prompt + answer directly inline, and "查看例题" opens read-only viewer (not practice mode)
+        assertTrue(repo.startKnowledgeReview(listOf(knowledge.id), false, "测试复习"))
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity -> activity.setContent { AppTheme {
+                KnowledgeReviewScreen(repo, onBack = {}, onImage = {})
+            } } }
+            scrollToContaining("复习直显例题题面")
+            awaitContaining("复习直显例题题面")
+            scrollToContaining("复习直显例题完整答案")
+            awaitContaining("复习直显例题完整答案")
+            assertFalse(visible("查看参考答案"))
+            assertFalse(visible("我答对了"))
+
+            click("查看例题")
+            await("查看例题")
+            await("编辑例题")
+            scrollToContaining("复习直显例题题面")
+            awaitContaining("复习直显例题题面")
+            scrollToContaining("复习直显例题完整答案")
+            awaitContaining("复习直显例题完整答案")
+            assertFalse(visible("查看参考答案"))
+            assertFalse(visible("我答对了"))
+        }
+    }
 }

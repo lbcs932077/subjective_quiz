@@ -374,7 +374,16 @@ private fun KnowledgeDetail(repo: QuizRepository, entry: KnowledgeEntry, canGoBa
                             KnowledgeBlocksContent(content, onImage)
                         }
                     }
-                    KnowledgeQuestionSection(repo, entry, onOpenNote, onImage, ::recordExample, onSetExample = ::requestSetExample, onManageExample = { managingExample = it })
+                    KnowledgeQuestionSection(
+                        repo = repo,
+                        entry = entry,
+                        onOpen = onOpenNote,
+                        onImage = onImage,
+                        onRecordExample = ::recordExample,
+                        onSetExample = ::requestSetExample,
+                        onManageExample = { managingExample = it },
+                        onViewExample = { viewingExample = it }
+                    )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .36f))
                     AppDestructiveTextButton(onClick = onDelete, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Default.DeleteOutline, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("删除知识点")

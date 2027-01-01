@@ -69,7 +69,7 @@ internal fun appendKnowledge(note: QuestionNote, entries: List<KnowledgeEntry>):
 internal fun QuestionKnowledgeTags(repo: QuizRepository, questionId: String,
     modifier: Modifier = Modifier, noteOverride: QuestionNote? = null,
     snapshotTags: List<KnowledgeTag> = emptyList(), snapshotCaptured: Boolean = false,
-    onTagClick: ((String) -> Unit)? = null) {
+    onTagClick: ((String) -> Unit)? = null, initiallyExpanded: Boolean = false) {
     val context = LocalContext.current
     val drafts = remember { NoteDraftStore(context) }
     val local = noteOverride?.let { repo.reconcileKnowledge(it).note }
@@ -85,8 +85,9 @@ internal fun QuestionKnowledgeTags(repo: QuizRepository, questionId: String,
     detailId?.let { id -> KnowledgeBrowser(repo, null, { detailId = null },
         allLibraries = true, initialDetailId = id, detailOnly = true) }
     val pending = local != null && local.blocks != repo.noteFor(questionId).blocks
-    var expanded by remember(questionId) { mutableStateOf(false) }
+    var expanded by remember(questionId, initiallyExpanded) { mutableStateOf(initiallyExpanded) }
     val animDur = LocalEffects.current.duration(AppMotion.state)
+    val amber = LocalAppAccents.current.amber
     val chevronRot by androidx.compose.animation.core.animateFloatAsState(if (expanded) 180f else 0f, androidx.compose.animation.core.tween(animDur), label = "知识标签箭头")
     if (tags.isNotEmpty()) Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         AppTextButton(onClick = { expanded = !expanded }, shape = AppButtonStyle.compactShape,
@@ -106,16 +107,31 @@ internal fun QuestionKnowledgeTags(repo: QuizRepository, questionId: String,
                 horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 tags.forEach { tag ->
                     val exists = repo.knowledge.any { it.id == tag.id }
+                    val exampleCount = if (exists) repo.knowledgeReferences(tag.id).count { repo.isExampleBank(it.bankId) } else 0
+                    val openAction: (() -> Unit)? = if (exists || onTagClick != null) {
+                        { if (onTagClick != null) onTagClick(tag.id) else detailId = tag.id }
+                    } else null
                     Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .50f),
                         border = BorderStroke(.6.dp, MaterialTheme.colorScheme.primary.copy(alpha = .20f)),
                         modifier = Modifier.heightIn(min = 36.dp).testTag("knowledge-tag:${tag.id}")
-                            .then(if (exists || onTagClick != null) Modifier.clickable {
-                                if (onTagClick != null) onTagClick(tag.id) else detailId = tag.id
-                            } else Modifier)) {
-                        Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            KnowledgeTagTitle(tag.title, onClick = if (exists || onTagClick != null) {
-                                { if (onTagClick != null) onTagClick(tag.id) else detailId = tag.id }
-                            } else null)
+                            .then(if (openAction != null) Modifier.clickable(onClick = openAction) else Modifier)) {
+                        Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            KnowledgeTagTitle(tag.title, onClick = openAction)
+                            if (exampleCount > 0) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = amber.copy(alpha = .18f),
+                                    border = BorderStroke(.6.dp, amber.copy(alpha = .38f))
+                                ) {
+                                    Text(
+                                        "例题 $exampleCount",
+                                        Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = amber
+                                    )
+                                }
+                            }
                         }
                     }
                 }

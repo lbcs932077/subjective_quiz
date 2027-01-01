@@ -159,13 +159,15 @@ internal fun QuestionKnowledgeMatchSheet(repo: QuizRepository, bankId: String, q
                     }
                     items(matches.orEmpty(), key = { it.id }) { match ->
                         request.candidates.firstOrNull { it.id == match.id }?.let { entry ->
+                            val exampleCount = repo.knowledgeReferences(entry.id).count { repo.isExampleBank(it.bankId) }
                             AppCard(Modifier.fillMaxWidth().testTag("question-ai-result:${entry.id}")) {
                                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Checkbox(entry.id in picked || entry.id in selectedIds, enabled = entry.id !in selectedIds,
                                             modifier = Modifier.semantics { contentDescription = "选择匹配知识点 ${entry.title}" },
                                             onCheckedChange = { checked -> picked = if (checked) picked + entry.id else picked - entry.id })
                                         MarkdownTitle(entry.title, Modifier.weight(1f), onClick = { detailId = entry.id }, identity = entry.id)
+                                        if (exampleCount > 0) ExampleBadge(label = "$exampleCount 道例题")
                                     }
                                     Text("来自 ${repo.libraryName(entry.libraryId)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     if (entry.id in selectedIds) Text("已关联", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)

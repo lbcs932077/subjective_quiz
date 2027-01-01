@@ -346,25 +346,46 @@ internal fun KnowledgeReviewScreen(repo: QuizRepository, onBack: () -> Unit, onI
                         Icon(Icons.Default.EditNote, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("编辑／查看知识详情")
                     }
                     val refs = repo.knowledgeReferences(e.id)
+                    val examples = refs.filter { repo.isExampleBank(it.bankId) }
+                    val ordinary = refs.filterNot { repo.isExampleBank(it.bankId) }
                     StudySectionTitle("关联题目 (${refs.size})", Icons.Default.Link)
-                    if (refs.isNotEmpty()) AppCard(Modifier.fillMaxWidth(), role = CardRole.READING) {
-                        Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                            refs.forEachIndexed { index, ref ->
-                                Row(Modifier.fillMaxWidth().heightIn(min = 58.dp)
-                                    .clickable(enabled = ref.question.isReady()) { repo.openReviewQuestion(ref.bankId, ref.question.id) },
-                                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (repo.isExampleBank(ref.bankId)) ExampleBadge()
-                                    Text((if (repo.isExampleBank(ref.bankId)) "例题 · " else "") + "${ref.bankName} · 第 ${ref.question.number} 题${if (!ref.question.isReady()) "（待补全）" else ""}",
-                                        Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-                                        color = if (ref.question.isReady()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-                                    if (!repo.isExampleBank(ref.bankId) && ref.question.isReady()) {
-                                        val existingEx = repo.findExampleQuestion(e.id, ref.question.prompt, ref.question.answer)
-                                        if (existingEx != null) ExampleCommittedChip(onClick = { managingExample = Triple(e.id, e.title, existingEx) }, compact = true)
-                                        else ExampleActionButton("设为例题", { exampleCandidate = Triple(e.id, e.title, ref) }, compact = true)
+                    if (examples.isNotEmpty()) {
+                        examples.forEach { exRef ->
+                            key(exRef.question.id) {
+                                ExampleQuestionCard(
+                                    repo = repo,
+                                    ref = exRef,
+                                    onOpen = { viewingExample = e.id to exRef },
+                                    onImage = onImage,
+                                    actionLabel = "查看例题",
+                                    onManage = { managingExample = Triple(e.id, e.title, exRef) }
+                                )
+                            }
+                        }
+                    }
+                    if (ordinary.isNotEmpty()) {
+                        if (examples.isNotEmpty()) {
+                            Text("其他关联题目", style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        AppCard(Modifier.fillMaxWidth(), role = CardRole.READING) {
+                            Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                                ordinary.forEachIndexed { index, ref ->
+                                    Row(Modifier.fillMaxWidth().heightIn(min = 58.dp)
+                                        .clickable(enabled = ref.question.isReady()) { repo.openReviewQuestion(ref.bankId, ref.question.id) },
+                                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text("${ref.bankName} · 第 ${ref.question.number} 题${if (!ref.question.isReady()) "（待补全）" else ""}",
+                                            Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                                            color = if (ref.question.isReady()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                                        if (ref.question.isReady()) {
+                                            val existingEx = repo.findExampleQuestion(e.id, ref.question.prompt, ref.question.answer)
+                                            if (existingEx != null) ExampleCommittedChip(onClick = { managingExample = Triple(e.id, e.title, existingEx) }, compact = true)
+                                            else ExampleActionButton("设为例题", { exampleCandidate = Triple(e.id, e.title, ref) }, compact = true)
+                                        }
+                                        Icon(Icons.Default.ChevronRight, "打开题目", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
-                                    Icon(Icons.Default.ChevronRight, "打开题目", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (index < ordinary.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .32f))
                                 }
-                                if (index < refs.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .32f))
                             }
                         }
                     }

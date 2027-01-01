@@ -28,6 +28,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -413,7 +414,11 @@ internal fun LibraryEntryPreview(repo: QuizRepository, entry: KnowledgeEntry, on
         tween(LocalEffects.current.duration(AppMotion.state)), label = "知识点收藏")
     val haptics = LocalAppHaptics.current
     val refs by remember(repo, entry.id) { derivedStateOf { repo.knowledgeReferences(entry.id) } }
-    val examples by remember(repo, entry.id) { derivedStateOf { refs.count { repo.isExampleBank(it.bankId) } } }
+    val exampleRefs by remember(refs, repo) { derivedStateOf { refs.filter { repo.isExampleBank(it.bankId) } } }
+    val examples = exampleRefs.size
+    var examplesExpanded by rememberSaveable(entry.id) { mutableStateOf(false) }
+    val amber = LocalAppAccents.current.amber
+    val success = LocalAppAccents.current.success
     val isFav by remember(repo, entry.id) { derivedStateOf { repo.isKnowledgeFavorite(entry.id) } }
     KnowledgeSwipe(entry.id, onDelete) {
         AppCard(Modifier.fillMaxWidth().pressFeedback().testTag("knowledge-card:${entry.id}")
@@ -433,13 +438,77 @@ internal fun LibraryEntryPreview(repo: QuizRepository, entry: KnowledgeEntry, on
                     if (onOrganize != null) AppIconButton(Icons.Default.MoreVert, "整理知识点 ${entry.title}", onOrganize)
                 }
                 val location = libraryPath(repo.knowledgeLibraries, entry.libraryId) + if (showChapterPath) repo.knowledgeSections.firstOrNull { it.id == entry.sectionId }?.let { section -> " / " + repo.subjectChapters.firstOrNull { it.id == section.chapterId }?.name.orEmpty() + " / ${section.name}" }.orEmpty() else ""
-                Text("${refs.size} 道关联题 · ${examples} 道例题 · $location", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (examples > 0) {
+                        Surface(
+                            modifier = Modifier.clip(RoundedCornerShape(50)).clickable(role = Role.Button) {
+                                haptics.tick()
+                                examplesExpanded = !examplesExpanded
+                            },
+                            shape = RoundedCornerShape(50),
+                            color = amber.copy(alpha = .15f),
+                            border = androidx.compose.foundation.BorderStroke(.8.dp, amber.copy(alpha = .32f))
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Default.Lightbulb, null, Modifier.size(13.dp), tint = amber)
+                                Text(
+                                    if (examplesExpanded) "收起 $examples 道例题" else "展开 $examples 道例题",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = amber
+                                )
+                                Icon(
+                                    if (examplesExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    null,
+                                    Modifier.size(14.dp),
+                                    tint = amber
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        "${refs.size} 道关联题 · ${examples} 道例题 · $location",
+                        modifier = Modifier.align(Alignment.CenterVertically),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.onSurfaceVariant
+                    )
+                }
                 if (alreadySelected) Surface(shape = RoundedCornerShape(8.dp), color = scheme.primaryContainer) {
                     Text("已关联", Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall, color = scheme.onPrimaryContainer)
                 }
                 if (showPreview) {
                     Box(Modifier.fillMaxWidth().heightIn(max = 160.dp).verticalScroll(rememberScrollState()).testTag("knowledge-preview-scroll:${entry.id}")) {
                         KnowledgeBlocksContent(entry.content()) { previewImage = it }
+                    }
+                }
+                if (examplesExpanded && exampleRefs.isNotEmpty()) {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        exampleRefs.forEachIndexed { idx, exRef ->
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = amber.copy(alpha = .065f),
+                                border = androidx.compose.foundation.BorderStroke(.75.dp, amber.copy(alpha = .24f))
+                            ) {
+                                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        "例题 ${exRef.question.number.ifBlank { "${idx + 1}" }}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = amber
+                                    )
+                                    Text("题面", style = MaterialTheme.typography.labelSmall, color = amber)
+                                    QuestionContentView(exRef.question.prompt, onImageClick = { previewImage = it }, showCopy = false)
+                                    HorizontalDivider(color = amber.copy(alpha = .20f))
+                                    Text("参考答案", style = MaterialTheme.typography.labelSmall, color = success)
+                                    QuestionContentView(exRef.question.answer, onImageClick = { previewImage = it }, showCopy = false)
+                                }
+                            }
+                        }
                     }
                 }
             }

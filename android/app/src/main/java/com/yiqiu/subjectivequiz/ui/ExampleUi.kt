@@ -28,8 +28,12 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.BookmarkAdded
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Tune
@@ -129,7 +133,10 @@ internal fun ExampleBankCard(bank: QuizBank, onClick: () -> Unit, modifier: Modi
     }
 }
 
-/** A compact, first-class example card in the knowledge detail page. */
+/**
+ * Direct-read textbook-style example card: always displays BOTH the full prompt (题面) AND
+ * reference answer (参考答案) directly inline—never hiding the solution behind a practice gate.
+ */
 @Composable
 internal fun ExampleQuestionCard(
     repo: QuizRepository,
@@ -137,17 +144,24 @@ internal fun ExampleQuestionCard(
     onOpen: (() -> Unit)?,
     onImage: (String) -> Unit,
     modifier: Modifier = Modifier,
-    actionLabel: String = "查看题目",
-    onManage: (() -> Unit)? = null
+    actionLabel: String = "查看例题",
+    onManage: (() -> Unit)? = null,
+    knowledgeTitle: String? = null,
+    isCurrentQuestion: Boolean = false
 ) {
-    val accent = LocalAppAccents.current.amber
+    val accents = LocalAppAccents.current
+    val accent = accents.amber
+    val success = accents.success
     val scheme = MaterialTheme.colorScheme
+    val hasPrompt = ref.question.prompt.isValid()
+    val hasAnswer = ref.question.answer.isValid()
+
     AppCard(
         modifier.fillMaxWidth().testTag("example-question:${ref.question.id}"),
         role = CardRole.READING,
-        colors = CardDefaults.cardColors(containerColor = accent.copy(alpha = .055f))
+        colors = CardDefaults.cardColors(containerColor = lerp(scheme.surface, accent, .055f))
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ExampleBadge()
                 Text(
@@ -156,6 +170,21 @@ internal fun ExampleQuestionCard(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f)
                 )
+                if (isCurrentQuestion) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = success.copy(alpha = .14f),
+                        border = BorderStroke(.7.dp, success.copy(alpha = .38f))
+                    ) {
+                        Text(
+                            "本题",
+                            Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = success,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
                 if (!ref.question.isReady()) {
                     Surface(shape = RoundedCornerShape(50), color = scheme.errorContainer) {
                         Text("待补全", Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -163,14 +192,75 @@ internal fun ExampleQuestionCard(
                     }
                 }
             }
-            Text(
-                repo.bankPath(ref.bankId).ifBlank { ref.bankName },
-                style = MaterialTheme.typography.labelSmall,
-                color = scheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            QuestionPreviewView(ref.question.prompt, onImage)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (!knowledgeTitle.isNullOrBlank()) {
+                    Surface(
+                        shape = AppButtonStyle.pillShape,
+                        color = scheme.primaryContainer.copy(alpha = .55f),
+                        border = BorderStroke(.65.dp, scheme.primary.copy(alpha = .24f))
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(KnowledgeIcon, null, Modifier.size(12.dp), tint = scheme.primary)
+                            Text(
+                                knowledgeTitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = scheme.onPrimaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+                Text(
+                    repo.bankPath(ref.bankId).ifBlank { ref.bankName },
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            // Direct Prompt (题面)
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Icon(Icons.Default.Description, null, Modifier.size(14.dp), tint = accent)
+                    Text("题面", style = MaterialTheme.typography.labelMedium, color = accent, fontWeight = FontWeight.SemiBold)
+                }
+                if (hasPrompt) {
+                    QuestionContentView(ref.question.prompt, onImageClick = onImage, showCopy = false)
+                } else {
+                    Text("暂无题面内容", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                }
+            }
+
+            // Direct Reference Answer (参考答案) — always shown directly alongside prompt!
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = scheme.surfaceContainerLow.copy(alpha = .85f),
+                border = BorderStroke(.8.dp, accent.copy(alpha = .24f))
+            ) {
+                Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Icon(Icons.Default.CheckCircleOutline, null, Modifier.size(15.dp), tint = success)
+                        Text("参考答案", style = MaterialTheme.typography.labelMedium, color = success, fontWeight = FontWeight.SemiBold)
+                    }
+                    if (hasAnswer) {
+                        QuestionContentView(ref.question.answer, onImageClick = onImage, showCopy = false)
+                    } else {
+                        Text("暂无参考答案", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                    }
+                }
+            }
+
             if (onManage != null || onOpen != null) {
                 FlowRow(
                     Modifier.fillMaxWidth(),
@@ -192,13 +282,159 @@ internal fun ExampleQuestionCard(
                         AppOutlinedButton(
                             onClick = onOpen,
                             shape = ExampleStyle.shape,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)
                         ) {
+                            Icon(Icons.Default.Visibility, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
                             Text(actionLabel)
-                            Spacer(Modifier.width(4.dp))
-                            Icon(Icons.Default.ChevronRight, null, Modifier.size(17.dp))
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Displays all example questions (题面 + 参考答案 directly visible) associated with a single
+ * bound knowledge point inside NoteScreen ("本题知识").
+ */
+@Composable
+internal fun BoundKnowledgeExamplesSection(
+    repo: QuizRepository,
+    examples: List<QuestionRef>,
+    currentQuestionId: String?,
+    onViewExample: (QuestionRef) -> Unit,
+    onManageExample: ((QuestionRef) -> Unit)?,
+    onRecordExample: (() -> Unit)?,
+    onImage: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val amber = LocalAppAccents.current.amber
+    val scheme = MaterialTheme.colorScheme
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ExampleBadge(label = "本知识点例题 (${examples.size})")
+            Spacer(Modifier.weight(1f))
+            if (onRecordExample != null) {
+                ExampleActionButton("录入例题", onRecordExample, compact = true)
+            }
+        }
+        if (examples.isEmpty()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = amber.copy(alpha = .05f),
+                border = BorderStroke(.75.dp, amber.copy(alpha = .22f))
+            ) {
+                Text(
+                    "该知识点暂无关联例题",
+                    Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant
+                )
+            }
+        } else {
+            examples.forEach { exRef ->
+                key(exRef.question.id) {
+                    ExampleQuestionCard(
+                        repo = repo,
+                        ref = exRef,
+                        onOpen = { onViewExample(exRef) },
+                        onImage = onImage,
+                        actionLabel = "查看例题",
+                        onManage = onManageExample?.let { manage -> { manage(exRef) } },
+                        isCurrentQuestion = exRef.question.id == currentQuestionId
+                    )
+                }
+            }
+        }
+    }
+}
+
+internal data class BoundKnowledgeExampleEntry(
+    val knowledgeId: String,
+    val knowledgeTitle: String,
+    val exampleRef: QuestionRef
+)
+
+/**
+ * Displays all example questions (题面 + 参考答案 directly visible) associated with the
+ * knowledge points bound to a question inside QuestionEditor (both viewing and editing modes).
+ */
+@Composable
+internal fun QuestionBoundExamplesSection(
+    repo: QuizRepository,
+    entries: List<BoundKnowledgeExampleEntry>,
+    currentQuestionId: String?,
+    onViewExample: (String, QuestionRef) -> Unit,
+    onManageExample: (String, String, QuestionRef) -> Unit,
+    onImage: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    initiallyExpanded: Boolean = true
+) {
+    if (entries.isEmpty()) return
+    var expanded by remember(entries.size, initiallyExpanded) { mutableStateOf(initiallyExpanded) }
+    val amber = LocalAppAccents.current.amber
+    val haptics = LocalAppHaptics.current
+    val animDur = LocalEffects.current.duration(AppMotion.state)
+
+    Column(
+        modifier
+            .fillMaxWidth()
+            .then(if (animDur == 0) Modifier else Modifier.animateContentSize(spring(dampingRatio = .80f, stiffness = 540f)))
+            .testTag("question-bound-examples-section"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .clickable(role = Role.Button) {
+                    haptics.tick()
+                    expanded = !expanded
+                },
+            shape = RoundedCornerShape(16.dp),
+            color = amber.copy(alpha = .09f),
+            border = BorderStroke(.9.dp, amber.copy(alpha = .34f))
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ExampleBadge(label = "关联知识例题 (${entries.size})")
+                Spacer(Modifier.weight(1f))
+                Text(
+                    if (expanded) "收起" else "展开",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = amber
+                )
+                Icon(
+                    if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = if (expanded) "收起关联例题" else "展开关联例题",
+                    modifier = Modifier.size(19.dp),
+                    tint = amber
+                )
+            }
+        }
+        if (expanded) {
+            entries.forEach { item ->
+                key("${item.knowledgeId}:${item.exampleRef.question.id}") {
+                    ExampleQuestionCard(
+                        repo = repo,
+                        ref = item.exampleRef,
+                        onOpen = { onViewExample(item.knowledgeId, item.exampleRef) },
+                        onImage = onImage,
+                        actionLabel = "查看例题",
+                        onManage = { onManageExample(item.knowledgeId, item.knowledgeTitle, item.exampleRef) },
+                        knowledgeTitle = item.knowledgeTitle,
+                        isCurrentQuestion = item.exampleRef.question.id == currentQuestionId
+                    )
                 }
             }
         }
@@ -402,7 +638,9 @@ internal fun KnowledgeExamplesCard(
     onRecordExample: () -> Unit,
     onInspectExample: (QuestionRef) -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    onViewExample: ((QuestionRef) -> Unit)? = null,
+    onImage: (String) -> Unit = {}
 ) {
     val accents = LocalAppAccents.current
     val amber = accents.amber
@@ -552,58 +790,110 @@ internal fun KnowledgeExamplesCard(
             if (hasExamples) {
                 Column(
                     Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     examples.forEachIndexed { index, ref ->
                         val numLabel = ref.question.number.ifBlank { "${index + 1}" }
                         val summary = examplePromptSummary(ref.question.prompt)
-                        val rowShape = RoundedCornerShape(14.dp)
+                        val rowShape = RoundedCornerShape(16.dp)
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(rowShape)
-                                .clickable(enabled = enabled, role = Role.Button) {
-                                    haptics.tick()
-                                    onInspectExample(ref)
-                                }
                                 .testTag("knowledge-example-item:${ref.question.id}"),
                             shape = rowShape,
-                            color = scheme.surface.copy(alpha = .88f),
-                            border = BorderStroke(.85.dp, success.copy(alpha = .34f))
+                            color = scheme.surface.copy(alpha = .92f),
+                            border = BorderStroke(.85.dp, success.copy(alpha = .36f))
                         ) {
-                            Row(
-                                Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Surface(
-                                    shape = AppButtonStyle.pillShape,
-                                    color = amber.copy(alpha = .15f),
-                                    border = BorderStroke(.7.dp, amber.copy(alpha = .32f))
+                            Column(Modifier.fillMaxWidth()) {
+                                // Clickable summary header opens management sheet (preserving fast edit/remove flow)
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clickable(enabled = enabled, role = Role.Button) {
+                                            haptics.tick()
+                                            onInspectExample(ref)
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
+                                    Surface(
+                                        shape = AppButtonStyle.pillShape,
+                                        color = amber.copy(alpha = .15f),
+                                        border = BorderStroke(.7.dp, amber.copy(alpha = .32f))
+                                    ) {
+                                        Text(
+                                            "例题 $numLabel",
+                                            Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = amber,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1
+                                        )
+                                    }
                                     Text(
-                                        "例题 $numLabel",
-                                        Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = amber,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1
+                                        summary,
+                                        modifier = Modifier.weight(1f),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = scheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (onViewExample != null) {
+                                        Surface(
+                                            modifier = Modifier
+                                                .clip(AppButtonStyle.pillShape)
+                                                .clickable(enabled = enabled, role = Role.Button) {
+                                                    haptics.tick()
+                                                    onViewExample(ref)
+                                                },
+                                            shape = AppButtonStyle.pillShape,
+                                            color = scheme.primaryContainer.copy(alpha = .65f)
+                                        ) {
+                                            Text(
+                                                "全屏查看",
+                                                Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = scheme.onPrimaryContainer,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+                                    Icon(
+                                        Icons.Default.ChevronRight,
+                                        contentDescription = "查看或管理例题 $numLabel",
+                                        modifier = Modifier.size(17.dp),
+                                        tint = scheme.onSurfaceVariant
                                     )
                                 }
-                                Text(
-                                    summary,
-                                    modifier = Modifier.weight(1f),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = scheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Icon(
-                                    Icons.Default.ChevronRight,
-                                    contentDescription = "查看或管理例题 $numLabel",
-                                    modifier = Modifier.size(17.dp),
-                                    tint = scheme.onSurfaceVariant
-                                )
+                                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = .34f))
+                                // Direct inline display of BOTH prompt (题面) and reference answer (参考答案)
+                                Column(
+                                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text("题面", style = MaterialTheme.typography.labelSmall, color = amber, fontWeight = FontWeight.SemiBold)
+                                    if (ref.question.prompt.isValid()) {
+                                        QuestionContentView(ref.question.prompt, onImageClick = onImage, showCopy = false)
+                                    } else {
+                                        Text("暂无题面内容", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                                    }
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = scheme.surfaceContainerLow.copy(alpha = .85f),
+                                        border = BorderStroke(.7.dp, amber.copy(alpha = .22f))
+                                    ) {
+                                        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text("参考答案", style = MaterialTheme.typography.labelSmall, color = success, fontWeight = FontWeight.SemiBold)
+                                            if (ref.question.answer.isValid()) {
+                                                QuestionContentView(ref.question.answer, onImageClick = onImage, showCopy = false)
+                                            } else {
+                                                Text("暂无参考答案", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1272,13 +1562,24 @@ internal fun ExampleManageSheet(
                 }
             }
             Surface(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 190.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),
                 shape = RoundedCornerShape(18.dp),
                 color = amber.copy(alpha = .065f),
                 border = BorderStroke(.85.dp, amber.copy(alpha = .26f))
             ) {
-                Box(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(14.dp)) {
-                    QuestionPreviewView(liveRef.question.prompt, onImage)
+                Column(
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("题面", style = MaterialTheme.typography.labelSmall, color = amber, fontWeight = FontWeight.SemiBold)
+                    QuestionContentView(liveRef.question.prompt, onImageClick = onImage, showCopy = false)
+                    HorizontalDivider(color = amber.copy(alpha = .22f))
+                    Text("参考答案", style = MaterialTheme.typography.labelSmall, color = success, fontWeight = FontWeight.SemiBold)
+                    if (liveRef.question.answer.isValid()) {
+                        QuestionContentView(liveRef.question.answer, onImageClick = onImage, showCopy = false)
+                    } else {
+                        Text("暂无参考答案", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                    }
                 }
             }
             AppButton(

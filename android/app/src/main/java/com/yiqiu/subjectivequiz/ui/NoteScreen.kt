@@ -48,6 +48,8 @@ import org.json.JSONObject
     var detail by rememberSaveable {mutableStateOf<String?>(null)};var conflict by rememberSaveable {mutableStateOf(false)}
     var exampleBlockId by rememberSaveable {mutableStateOf<String?>(null)}
     var pendingExampleId by rememberSaveable {mutableStateOf<String?>(null)}
+    var recordingExampleForKid by rememberSaveable {mutableStateOf<String?>(null)}
+    var recordingExampleBeforeCount by rememberSaveable {mutableIntStateOf(0)}
     var localManageExample by remember {mutableStateOf<Triple<String,String,QuestionRef>?>(null)}
     var localViewExample by remember {mutableStateOf<Pair<String,QuestionRef>?>(null)}
     val haptics = LocalAppHaptics.current
@@ -226,6 +228,25 @@ import org.json.JSONObject
     }
     localViewExample?.let { (kid, exRef) ->
         ExampleQuestionViewerDialog(repo = repo, knowledgeId = kid, exampleRef = exRef, onDismiss = { localViewExample = null })
+    }
+    recordingExampleForKid?.let { kid ->
+        ExampleQuestionEditor(
+            repo = repo,
+            knowledgeId = kid,
+            onDismiss = {
+                recordingExampleForKid = null
+                val afterCount = repo.knowledgeReferences(kid).count { repo.isExampleBank(it.bankId) }
+                val added = afterCount - recordingExampleBeforeCount
+                if (added > 0) {
+                    haptics.confirm()
+                    feedback = FeedbackMessage(
+                        text = if (added == 1) "已录入 1 道例题" else "已录入 $added 道例题",
+                        tone = FeedbackTone.SUCCESS,
+                        detail = "当前该知识点共 $afterCount 道例题"
+                    )
+                }
+            }
+        )
     }
     exampleBlockId?.let { id ->
         val title=note.blocks.firstOrNull {it.id==id}?.title?.ifBlank {null}
@@ -444,6 +465,26 @@ import org.json.JSONObject
                                 compactHeader = b.prerequisiteIds.isNotEmpty()
                             )
                             KnowledgeBlocksContent(b.content(),onImage)
+                        }
+                        val resolvedKid = b.knowledgeId?.let(repo::resolveKnowledgeId)
+                        if (resolvedKid != null && repo.knowledge.any { it.id == resolvedKid }) {
+                            val displayTitle = b.title.ifBlank { repo.knowledge.firstOrNull { it.id == resolvedKid }?.title ?: "当前知识点" }
+                            val knowledgeExamples = repo.knowledgeReferences(resolvedKid).filter { repo.isExampleBank(it.bankId) }
+                            BoundKnowledgeExamplesSection(
+                                repo = repo,
+                                examples = knowledgeExamples,
+                                currentQuestionId = ref.question.id,
+                                onViewExample = { exRef -> localViewExample = resolvedKid to exRef },
+                                onManageExample = { exRef ->
+                                    if (onManageExample != null) onManageExample(resolvedKid, displayTitle, exRef)
+                                    else localManageExample = Triple(resolvedKid, displayTitle, exRef)
+                                },
+                                onRecordExample = if (!locked) ({
+                                    recordingExampleBeforeCount = knowledgeExamples.size
+                                    recordingExampleForKid = resolvedKid
+                                }) else null,
+                                onImage = onImage
+                            )
                         }
                         if(onTogglePendingExample!=null || onSetExample!=null) {
                             val committedRef = b.knowledgeId?.let { kid -> findCommittedExample?.invoke(kid) }

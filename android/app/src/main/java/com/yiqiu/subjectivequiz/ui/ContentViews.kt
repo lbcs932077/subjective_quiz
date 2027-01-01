@@ -113,15 +113,20 @@ internal fun QuestionPreviewView(content: QuestionContent, onImage: (String) -> 
 }
 
 @Composable
-fun QuestionContentView(content: QuestionContent, modifier: Modifier = Modifier, onImageClick: ((String) -> Unit)? = null) {
+fun QuestionContentView(
+    content: QuestionContent,
+    modifier: Modifier = Modifier,
+    onImageClick: ((String) -> Unit)? = null,
+    showCopy: Boolean = true
+) {
     when (content) {
         is QuestionContent.Blocks -> Column(modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-            content.blocks.forEach {b->key(b.id){if(b.kind==NoteBlockKind.MARKDOWN)MarkdownContent(b.text) else QuestionContentView(QuestionContent.Images(b.images),onImageClick=onImageClick)}}
+            content.blocks.forEach {b->key(b.id){if(b.kind==NoteBlockKind.MARKDOWN)MarkdownContent(b.text, showCopy = showCopy) else QuestionContentView(QuestionContent.Images(b.images),onImageClick=onImageClick, showCopy = showCopy)}}
         }
         is QuestionContent.Markdown -> Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             content.blocks.forEachIndexed { index, block -> key(block.id) {
                 if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
-                MarkdownContent(block.text, Modifier.fillMaxWidth())
+                MarkdownContent(block.text, Modifier.fillMaxWidth(), showCopy = showCopy)
             } }
         }
         is QuestionContent.Images -> Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {

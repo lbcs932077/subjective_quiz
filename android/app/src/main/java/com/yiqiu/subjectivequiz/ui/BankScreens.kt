@@ -350,7 +350,27 @@ internal fun BankScreen(repo: QuizRepository, bankId: String?, onBack: () -> Uni
                                         Text("待补全", Modifier.padding(horizontal = 8.dp, vertical = 3.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
-                                QuestionPreviewView(q.prompt, onImage)
+                                if (exampleMode) {
+                                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text("题面", style = MaterialTheme.typography.labelMedium, color = accents.amber)
+                                        if (q.prompt.isValid()) QuestionContentView(q.prompt, onImageClick = onImage, showCopy = false)
+                                        else Text("暂无题面内容", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Surface(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = .85f),
+                                            border = androidx.compose.foundation.BorderStroke(.8.dp, accents.amber.copy(alpha = .24f))
+                                        ) {
+                                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Text("参考答案", style = MaterialTheme.typography.labelMedium, color = accents.success)
+                                                if (q.answer.isValid()) QuestionContentView(q.answer, onImageClick = onImage, showCopy = false)
+                                                else Text("暂无参考答案", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    QuestionPreviewView(q.prompt, onImage)
+                                }
                                 QuestionKnowledgeTags(repo, q.id)
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .40f))
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -339,7 +339,11 @@ internal fun KnowledgeWorkflow(repo:QuizRepository,libraryId:String?,sectionId:S
                             onRecordExample = ::recordExample,
                             onInspectExample = { ref ->
                                 managingExample = (resolvedKnowledgeId ?: draft.id) to ref
-                            }
+                            },
+                            onViewExample = { ref ->
+                                viewingExample = (resolvedKnowledgeId ?: draft.id) to ref
+                            },
+                            onImage = { image = it }
                         )
                         if(error.isNotBlank()) {
                             Text(error,color=MaterialTheme.colorScheme.error)

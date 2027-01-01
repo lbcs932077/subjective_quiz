@@ -261,6 +261,22 @@ internal fun QuestionEditor(repo: QuizRepository, bankId: String?, existing: Que
             Toast.makeText(context, it.message ?: "设为例题失败，请重试", Toast.LENGTH_LONG).show()
         }
     }
+    fun collectBoundKnowledgeExamples(): List<BoundKnowledgeExampleEntry> {
+        val seen = HashSet<String>()
+        val result = ArrayList<BoundKnowledgeExampleEntry>()
+        draftNote.blocks.forEach { blk ->
+            val kid = blk.knowledgeId?.let(repo::resolveKnowledgeId) ?: return@forEach
+            val kTitle = repo.knowledge.firstOrNull { it.id == kid }?.title ?: blk.title
+            repo.knowledgeReferences(kid)
+                .filter { repo.isExampleBank(it.bankId) }
+                .forEach { exRef ->
+                    if (seen.add("$kid:${exRef.question.id}")) {
+                        result += BoundKnowledgeExampleEntry(kid, kTitle, exRef)
+                    }
+                }
+        }
+        return result
+    }
 
     if (choosingKnowledge || choosingKnowledgeForExample) KnowledgeBrowser(repo, repo.knowledgeScope(bankId), onDismiss = { choosingKnowledge = false; choosingKnowledgeForExample = false },
         initialLibraryId = repo.libraryForBank(bankId), selectedIds = draftNote.blocks.mapNotNull { it.knowledgeId }.toSet(),
@@ -480,7 +496,7 @@ internal fun QuestionEditor(repo: QuizRepository, bankId: String?, existing: Que
                     }
                 }
                 ReadingCard(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){StudySectionTitle("题面", Icons.Default.Description);QuestionContentView(QuestionContent.Blocks(promptBlocks),onImageClick=onImage)}}
-                QuestionKnowledgeTags(repo,draftId,noteOverride=draftNote)
+                QuestionKnowledgeTags(repo, draftId, noteOverride = draftNote, initiallyExpanded = true)
                 if (!exampleMode) {
                     val targets = buildExampleTargets()
                     FeedbackBanner(message = feedback, onDismiss = { feedback = null })
@@ -503,6 +519,15 @@ internal fun QuestionEditor(repo: QuizRepository, bankId: String?, existing: Que
                                 managingExample = Triple(item.knowledgeId, item.title, s.ref)
                             } else showingExampleTargets = true
                         }
+                    )
+                    QuestionBoundExamplesSection(
+                        repo = repo,
+                        entries = collectBoundKnowledgeExamples(),
+                        currentQuestionId = draftId,
+                        onViewExample = { kid, exRef -> viewingExample = kid to exRef },
+                        onManageExample = { kid, kTitle, exRef -> managingExample = Triple(kid, kTitle, exRef) },
+                        onImage = onImage,
+                        initiallyExpanded = true
                     )
                 }
                 ReadingCard(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){StudySectionTitle("参考答案", Icons.Default.CheckCircleOutline);QuestionContentView(QuestionContent.Blocks(answerBlocks),onImageClick=onImage)}}
@@ -568,12 +593,23 @@ internal fun QuestionEditor(repo: QuizRepository, bankId: String?, existing: Que
                 )
                 FeedbackBanner(message = feedback, onDismiss = { feedback = null })
             }
+            QuestionKnowledgeTags(repo, draftId, noteOverride = draftNote, initiallyExpanded = true)
+            if (!exampleMode) {
+                QuestionBoundExamplesSection(
+                    repo = repo,
+                    entries = collectBoundKnowledgeExamples(),
+                    currentQuestionId = draftId,
+                    onViewExample = { kid, exRef -> viewingExample = kid to exRef },
+                    onManageExample = { kid, kTitle, exRef -> managingExample = Triple(kid, kTitle, exRef) },
+                    onImage = onImage,
+                    initiallyExpanded = true
+                )
+            }
             fun launchImages(targetSide:Side,b:KnowledgeContentBlock,action:String,index:Int?=null) {
                 side=targetSide;imageBlockId=b.id;imageQuestionId=draftId;replaceIndex=index
                 when(action){"photos"->photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly));"files"->files.launch(arrayOf("image/*"));"camera"->camera();else->{val img=b.images[index!!];queue=listOf(Uri.fromFile(File(img.originalPath ?: img.localPath)));scanning=queue.first()}}
             }
             QuestionBlockEditor("题面",promptBlocks,{promptBlocks=it;dirty=true},"$draftId:prompt",onImage,{b,action,index->launchImages(Side.PROMPT,b,action,index)})
-            QuestionKnowledgeTags(repo,draftId,noteOverride=draftNote)
             QuestionBlockEditor("参考答案",answerBlocks,{answerBlocks=it;dirty=true},"$draftId:answer",onImage,{b,action,index->launchImages(Side.ANSWER,b,action,index)})
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (!studyOrigin) {

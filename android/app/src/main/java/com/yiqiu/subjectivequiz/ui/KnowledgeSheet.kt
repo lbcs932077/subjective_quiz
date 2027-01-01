@@ -165,6 +165,10 @@ internal fun FullScreenPageDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
         PageWindowEffect(MaterialTheme.colorScheme.background)
-        GlassScene(Modifier.fillMaxSize(), background = repo.profileBackground, content = content)
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onBackground
+        ) {
+            GlassScene(Modifier.fillMaxSize(), background = repo.profileBackground, content = content)
+        }
     }
 }

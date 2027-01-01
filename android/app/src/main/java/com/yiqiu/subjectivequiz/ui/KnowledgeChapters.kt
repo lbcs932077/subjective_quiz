@@ -32,7 +32,8 @@ internal fun KnowledgeQuestionSection(
     onImage: (String) -> Unit,
     onRecordExample: () -> Unit,
     onSetExample: ((QuestionRef) -> Unit)? = null,
-    onManageExample: ((QuestionRef) -> Unit)? = null
+    onManageExample: ((QuestionRef) -> Unit)? = null,
+    onViewExample: ((QuestionRef) -> Unit)? = null
 ) {
     val refs = repo.knowledgeReferences(entry.id)
     val examples = refs.filter { repo.isExampleBank(it.bankId) }
@@ -42,26 +43,28 @@ internal fun KnowledgeQuestionSection(
     val originRotation by animateFloatAsState(if (showOrigins) 180f else 0f, tween(LocalEffects.current.duration(AppMotion.state)), label = "出处箭头")
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("关联题目 (${refs.size})", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Text("关联题目 (${refs.size})", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface)
             if (refs.isNotEmpty()) ExampleActionButton("录入例题", onRecordExample, compact = true)
         }
         if (examples.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ExampleBadge()
-                Text("共 ${examples.size} 道例题 · 先看例题，再看其他关联题", style = MaterialTheme.typography.labelMedium,
+                Text("共 ${examples.size} 道例题", style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             examples.forEach { ref ->
-                val open: (() -> Unit)? = if (ref.question.isReady() && onOpen != null) ({ onOpen(ref) }) else null
-                ExampleQuestionCard(
-                    repo = repo,
-                    ref = ref,
-                    onOpen = open,
-                    onImage = onImage,
-                    actionLabel = "练习此题",
-                    onManage = onManageExample?.let { manage -> { manage(ref) } }
-                )
+                key(ref.question.id) {
+                    ExampleQuestionCard(
+                        repo = repo,
+                        ref = ref,
+                        onOpen = onViewExample?.let { view -> { view(ref) } },
+                        onImage = onImage,
+                        actionLabel = "查看例题",
+                        onManage = onManageExample?.let { manage -> { manage(ref) } }
+                    )
+                }
             }
         }
         if (ordinary.isNotEmpty()) {
